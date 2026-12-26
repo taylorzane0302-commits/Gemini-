@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小米超级岛</string>
+    <string name="accessibility_service_label">小米超级岛 · 悬浮层</string>
+    <string name="accessibility_service_desc">用于在状态栏之上显示纯黑/纯色不透明原生质感超级岛，支持点击展开、进度拖动与下拉小窗交互。不读取屏幕隐私内容。</string>
+    <string name="notification_listener_label">小米超级岛 · 通知与音乐</string>
+</resources>

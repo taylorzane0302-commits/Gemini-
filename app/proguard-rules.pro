@@ -1,0 +1,2 @@
+-keep class com.misuperisland.app.service.** { *; }
+-keep class com.misuperisland.app.model.** { *; }
