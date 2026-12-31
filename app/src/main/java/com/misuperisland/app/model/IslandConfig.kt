@@ -7,12 +7,12 @@ import android.content.SharedPreferences
  * 超级岛外观与交互配置（v2：默认 100% 纯色不透明，完全复刻小米澎湃 OS 超级岛质感）
  */
 data class IslandConfig(
-    val collapsedWidthDp: Int = 166,
-    val collapsedHeightDp: Int = 36,
+    val collapsedWidthDp: Int = 132,
+    val collapsedHeightDp: Int = 32,
     val expandedWidthDp: Int = 356,
     val expandedHeightDp: Int = 188,
     val cornerRadiusDp: Int = 30,
-    val topMarginDp: Int = 6,
+    val topMarginDp: Int = 5,
     val offsetXDp: Int = 0,
     val glowIntensity: Float = 0.72f,    // 底部手电筒打光渐变强度
     val springSpeed: Float = 1.0f,
@@ -25,17 +25,17 @@ data class IslandConfig(
     val enableThemeGradient: Boolean = true
 ) {
     companion object {
-        private const val PREF_NAME = "mi_super_island_prefs_v2"
+        private const val PREF_NAME = "mi_super_island_prefs_v9"
 
         fun load(context: Context): IslandConfig {
             val sp: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             return IslandConfig(
-                collapsedWidthDp = sp.getInt("collapsed_w", 166),
-                collapsedHeightDp = sp.getInt("collapsed_h", 36),
+                collapsedWidthDp = sp.getInt("collapsed_w", 132),
+                collapsedHeightDp = sp.getInt("collapsed_h", 32),
                 expandedWidthDp = sp.getInt("expanded_w", 356),
                 expandedHeightDp = sp.getInt("expanded_h", 188),
                 cornerRadiusDp = sp.getInt("corner_r", 30),
-                topMarginDp = sp.getInt("top_margin", 6),
+                topMarginDp = sp.getInt("top_margin", 5),
                 offsetXDp = sp.getInt("offset_x", 0),
                 glowIntensity = sp.getFloat("glow_intensity", 0.72f),
                 springSpeed = sp.getFloat("spring_speed", 1.0f),
