@@ -189,7 +189,9 @@ class IslandAccessibilityService : AccessibilityService() {
             },
             onPullDownFreeform = { state ->
                 islandView?.setExpanded(false)
-                FreeformLauncher.openInFreeform(this, state.packageName, state.contentIntent)
+                mainHandler.postDelayed({
+                    FreeformLauncher.openInFreeform(this, state.packageName, state.contentIntent)
+                }, 70L)
                 scheduleHideIfNotEssential()
             },
             onDismissRequested = { state ->
@@ -298,6 +300,10 @@ class IslandAccessibilityService : AccessibilityService() {
     private fun showIslandSmoothly() {
         val view = islandView ?: return
         if (view.visibility != View.VISIBLE) {
+            layoutParams?.let { lp ->
+                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                safeUpdateLayout()
+            }
             view.visibility = View.VISIBLE
             view.translationY = -dp(24).toFloat()
             view.scaleX = 0.72f
@@ -332,6 +338,7 @@ class IslandAccessibilityService : AccessibilityService() {
                 if (lp != null) {
                     lp.width = dp(config.collapsedWidthDp)
                     lp.height = dp(config.collapsedHeightDp)
+                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                     safeUpdateLayout()
                 }
             }
