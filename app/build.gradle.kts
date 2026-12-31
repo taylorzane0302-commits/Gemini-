@@ -11,8 +11,8 @@ android {
         applicationId = "com.misuperisland.app"
         minSdk = 28
         targetSdk = 33
-        versionCode = 9
-        versionName = "8.1.0-mi10s-a13"
+        versionCode = 10
+        versionName = "9.0.0-mi10s-a13"
 
         vectorDrawables {
             useSupportLibrary = true
