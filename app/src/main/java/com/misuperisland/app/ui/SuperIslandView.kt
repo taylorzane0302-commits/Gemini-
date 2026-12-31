@@ -616,7 +616,7 @@ class SuperIslandView(
                 Triple(dp(config.expandedWidthDp).toFloat(), dp(84).toFloat(), dp(36).toFloat())
             }
             else -> {
-                val baseW = if (hasSplit) (config.collapsedWidthDp + 28).coerceAtMost(214) else config.collapsedWidthDp
+                val baseW = if (hasSplit) (config.collapsedWidthDp + 22).coerceAtMost(156) else config.collapsedWidthDp.coerceAtMost(140)
                 val h = dp(config.collapsedHeightDp).toFloat()
                 Triple(dp(baseW).toFloat(), h, h / 2f)
             }
@@ -875,12 +875,13 @@ class SuperIslandView(
             }
             MotionEvent.ACTION_MOVE -> {
                 val dy = event.rawY - downY
-                if (isExpanded && dy > 0f && config.enablePullDownFreeform) {
-                    pullOffsetY = (dy * 0.22f).coerceAtMost(dpF(14f))
+                val startedOnHandleZone = isExpanded && (downY >= animHeightPx * 0.52f)
+                if (startedOnHandleZone && dy > 0f && config.enablePullDownFreeform) {
+                    pullOffsetY = (dy * 0.22f).coerceAtMost(dpF(12f))
                     invalidate()
                 }
                 if (!gestureHandled) {
-                    if (dy > dp(44) && config.enablePullDownFreeform) {
+                    if (startedOnHandleZone && dy > dp(48) && config.enablePullDownFreeform) {
                         gestureHandled = true
                         pullOffsetY = 0f
                         invalidate()
@@ -972,34 +973,12 @@ class SuperIslandView(
             canvas.drawRect(capsuleRect, spotPaint)
         }
 
-        // ③ 陶瓷高光微反光层（柔和珠光，不透底、不刺眼）
-        sheenPaint.shader = LinearGradient(
-            left, top, left, top + (ch * 0.40f).coerceAtMost(dpF(24f)),
-            Color.argb(42, 255, 255, 255),
-            Color.TRANSPARENT,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(left, top, right, top + (ch * 0.40f).coerceAtMost(dpF(24f)), sheenPaint)
+        // ③ 纯净原生哑光面（已移除多余高光反光层，还原小米官方超级岛质感）
 
         // ④ 绘制内部内容
         super.dispatchDraw(canvas)
 
-        // ⑤ 上亮下暗的精细陶瓷镜面描边
-        rimPaint.shader = LinearGradient(
-            left, top, left, bottom,
-            intArrayOf(
-                Color.argb(96, 255, 255, 255),
-                Color.argb(28, 255, 255, 255),
-                Color.argb(10, 255, 255, 255)
-            ),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        val inset = rimPaint.strokeWidth / 2f
-        canvas.drawRoundRect(
-            left + inset, top + inset, right - inset, bottom - inset,
-            animRadiusPx, animRadiusPx, rimPaint
-        )
+        // ⑤ 无边框纯净圆角边缘（还原小米官方原生超级岛）
 
         // ⑥ 展开态底部「随主题色变化的下拉横条」（复刻图 1，下拉展开小窗！）
         if (isExpanded && currentState.type != IslandType.CHARGING) {
