@@ -48,8 +48,22 @@ class IslandNotificationListener : NotificationListenerService() {
     private var estimatedLyricDurMs: Long = 3600L
 
     private val controllerCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) = pushCurrentMedia()
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            val st = state?.state
+            if (st == PlaybackState.STATE_STOPPED || st == PlaybackState.STATE_NONE) {
+                lastLyricLine = ""
+                IslandEventBus.removeSlot("music")
+            } else {
+                pushCurrentMedia()
+            }
+        }
         override fun onMetadataChanged(metadata: MediaMetadata?) = pushCurrentMedia()
+        override fun onSessionDestroyed() {
+            // 音乐软件后台被划掉时立刻回收，绝不残留歌曲！
+            activeController = null
+            lastLyricLine = ""
+            IslandEventBus.removeSlot("music")
+        }
     }
 
     override fun onListenerConnected() {
@@ -359,8 +373,11 @@ class IslandNotificationListener : NotificationListenerService() {
             pkgLower.contains("soundrecorder") || pkgLower.contains("recorder") -> IslandEventBus.removeSlot("recorder")
             pkgLower.contains("incallui") || pkgLower.contains("telecom") -> IslandEventBus.removeSlot("call")
         }
+        val isMedia = sbn.notification.category == Notification.CATEGORY_TRANSPORT ||
+            sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
         val cur = IslandEventBus.state.value
-        if (cur.type == IslandType.MUSIC && cur.packageName == sbn.packageName && !cur.isPlaying) {
+        if (isMedia || (cur.type == IslandType.MUSIC && cur.packageName == sbn.packageName)) {
+            lastLyricLine = ""
             IslandEventBus.removeSlot("music")
         }
     }
