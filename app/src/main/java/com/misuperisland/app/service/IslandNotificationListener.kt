@@ -1,6 +1,7 @@
 package com.misuperisland.app.service
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
@@ -305,7 +306,10 @@ class IslandNotificationListener : NotificationListenerService() {
         val combined = "$title $text"
         return combined.contains("全场景音乐") ||
             combined.contains("传送门") ||
+            combined.contains("正在运行") ||
             combined.contains("正在后台运行") ||
+            combined.contains("点按即可了解详情") ||
+            combined.contains("停止应用") ||
             combined.contains("正在显示在其他应用的上层") ||
             combined.contains("无障碍") ||
             combined.contains("超级岛运行中")
@@ -370,6 +374,22 @@ class IslandNotificationListener : NotificationListenerService() {
                 else -> "notif"
             }
 
+            var snoozePi: PendingIntent? = null
+            var dismissPi: PendingIntent? = null
+            notification.actions?.forEach { act ->
+                val label = act.title?.toString().orEmpty()
+                when {
+                    label.contains("稍后") || label.contains("贪睡") || label.contains("暂停") -> {
+                        snoozePi = act.actionIntent
+                    }
+                    label.contains("关闭") || label.contains("停止") || label.contains("忽略") -> {
+                        dismissPi = act.actionIntent
+                    }
+                }
+            }
+            val isAlarmRinging = isTimer && (title.contains("响铃") || text.contains("响铃") || notification.category == Notification.CATEGORY_ALARM)
+            val supportsFreeform = type == IslandType.NOTIFICATION || type == IslandType.MUSIC
+
             IslandEventBus.updateState(
                 IslandState(
                     slotKey = slot,
@@ -379,7 +399,7 @@ class IslandNotificationListener : NotificationListenerService() {
                     appName = appLabel,
                     badgeText = when (type) {
                         IslandType.CALL_OR_SYSTEM -> "1"
-                        IslandType.TIMER -> "计时"
+                        IslandType.TIMER -> if (isAlarmRinging) "响铃" else "计时"
                         IslandType.RECORDER -> "录音"
                         else -> appLabel.take(4)
                     },
@@ -387,13 +407,18 @@ class IslandNotificationListener : NotificationListenerService() {
                     coverBitmap = messageImage ?: appIcon,
                     appIconBitmap = appIcon,
                     palette = curatedPalette,
-                    isPlaying = isRecorder,
-                    ringProgress = when (type) {
-                        IslandType.CALL_OR_SYSTEM -> 0.72f
-                        IslandType.TIMER -> 0.65f
+                    isPlaying = isRecorder || isAlarmRinging,
+                    ringProgress = when {
+                        isAlarmRinging -> 1.0f
+                        type == IslandType.CALL_OR_SYSTEM -> 0.72f
+                        type == IslandType.TIMER -> 0.65f
                         else -> 0f
                     },
-                    contentIntent = notification.contentIntent
+                    contentIntent = notification.contentIntent,
+                    snoozeIntent = snoozePi,
+                    dismissIntent = dismissPi,
+                    supportsFreeform = supportsFreeform,
+                    isAlarmRinging = isAlarmRinging
                 )
             )
         }
