@@ -180,7 +180,6 @@ class MainActivity : AppCompatActivity() {
         binding.swAutoHide.isChecked = config.autoHideWhenIdle
         binding.swMusic.isChecked = config.enableMusic
         binding.swGradient.isChecked = config.enableThemeGradient
-        binding.swBlur.isChecked = config.enableCrossWindowBlur
         binding.swAutoAvoid.isChecked = config.enableAutoAvoidStatusBar
         binding.swCharging.isChecked = config.enableCharging
         binding.swNotif.isChecked = config.enableNotification
@@ -189,7 +188,6 @@ class MainActivity : AppCompatActivity() {
         binding.swAutoHide.setOnCheckedChangeListener { _, v -> config = config.copy(autoHideWhenIdle = v); saveAndBroadcast() }
         binding.swMusic.setOnCheckedChangeListener { _, v -> config = config.copy(enableMusic = v); saveAndBroadcast() }
         binding.swGradient.setOnCheckedChangeListener { _, v -> config = config.copy(enableThemeGradient = v); saveAndBroadcast() }
-        binding.swBlur.setOnCheckedChangeListener { _, v -> config = config.copy(enableCrossWindowBlur = v); saveAndBroadcast() }
         binding.swAutoAvoid.setOnCheckedChangeListener { _, v -> config = config.copy(enableAutoAvoidStatusBar = v); saveAndBroadcast() }
         binding.swCharging.setOnCheckedChangeListener { _, v -> config = config.copy(enableCharging = v); saveAndBroadcast() }
         binding.swNotif.setOnCheckedChangeListener { _, v -> config = config.copy(enableNotification = v); saveAndBroadcast() }
