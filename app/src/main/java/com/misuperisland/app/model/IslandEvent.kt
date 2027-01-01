@@ -31,6 +31,8 @@ data class IslandState(
     val badgeText: String = "",
     val lyricLine: String = "",
     val lyricDurationMs: Long = 3600L,
+    val lrcKey: String = "",
+    val isLiveBtLyric: Boolean = false,
     val packageName: String? = null,
     val coverBitmap: Bitmap? = null,
     val appIconBitmap: Bitmap? = null,
