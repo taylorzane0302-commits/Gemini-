@@ -32,10 +32,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * 通知与媒体监听服务 v7：
- * - 支持捕获网易云音乐、QQ音乐、酷狗、Apple Music 等通过状态栏/蓝牙歌词广播出的实时歌词，
- *   并自动估算每句歌词的停留时长，驱动标题位同步滚动歌词。
- * - 所有微信及小众 App 通知均强保证提取真实应用图标（adaptive/vector 均可靠转为 Bitmap）+ 应用名。
+ * 通知与媒体监听服务 v10（专为小米 HyperOS 1.0.4.0.TGACNXM 安卓 13 优化）：
+ * - 精准识别网易云音乐「蓝牙歌词 / 车载歌词」对 MediaMetadata.TITLE 的实时覆写！
+ * - 自动过滤「网易云音乐正在播放 / 正在播放 / 暂停中」等无效占位文本，
+ *   保持真实歌名稳定显示，同时把每一句真歌词同步推送给滚动歌词控件。
  */
 class IslandNotificationListener : NotificationListenerService() {
 
@@ -43,6 +43,9 @@ class IslandNotificationListener : NotificationListenerService() {
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
 
+    private var realSongTitle: String = ""
+    private var lastTrackKey: String = ""
+    private var lastDurationMs: Long = -1L
     private var lastLyricLine: String = ""
     private var lastLyricTimeMs: Long = 0L
     private var estimatedLyricDurMs: Long = 3600L
@@ -51,7 +54,7 @@ class IslandNotificationListener : NotificationListenerService() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             val st = state?.state
             if (st == PlaybackState.STATE_STOPPED || st == PlaybackState.STATE_NONE) {
-                lastLyricLine = ""
+                resetLyricState()
                 IslandEventBus.removeSlot("music")
             } else {
                 pushCurrentMedia()
@@ -59,11 +62,46 @@ class IslandNotificationListener : NotificationListenerService() {
         }
         override fun onMetadataChanged(metadata: MediaMetadata?) = pushCurrentMedia()
         override fun onSessionDestroyed() {
-            // 音乐软件后台被划掉时立刻回收，绝不残留歌曲！
             activeController = null
-            lastLyricLine = ""
+            resetLyricState()
             IslandEventBus.removeSlot("music")
         }
+    }
+
+    private fun resetLyricState() {
+        realSongTitle = ""
+        lastTrackKey = ""
+        lastDurationMs = -1L
+        lastLyricLine = ""
+        lastLyricTimeMs = 0L
+    }
+
+    private fun isJunkLyric(text: String?): Boolean {
+        if (text.isNullOrBlank()) return true
+        val t = text.trim()
+        return t.length <= 1 ||
+            t.contains("正在播放") ||
+            t.contains("暂停中") ||
+            t == "网易云音乐" ||
+            t == "QQ音乐" ||
+            t == "酷狗音乐" ||
+            t == "汽水音乐" ||
+            t.startsWith("点击")
+    }
+
+    private fun recordLyricLine(raw: String?) {
+        if (isJunkLyric(raw)) return
+        val line = raw!!.trim()
+        if (line == lastLyricLine || line == realSongTitle) return
+        val now = System.currentTimeMillis()
+        if (lastLyricTimeMs > 0L) {
+            val delta = now - lastLyricTimeMs
+            if (delta in 1100L..12000L) {
+                estimatedLyricDurMs = delta
+            }
+        }
+        lastLyricLine = line
+        lastLyricTimeMs = now
     }
 
     override fun onListenerConnected() {
@@ -79,13 +117,13 @@ class IslandNotificationListener : NotificationListenerService() {
         scope.launch {
             IslandEventBus.mediaCommand.collectLatest { cmd ->
                 if (cmd == MediaCommand.OPEN_OUTPUT_SWITCHER) {
-                    val launched = try {
+                    val ok = try {
                         startActivity(Intent("com.android.settings.panel.action.MEDIA_OUTPUT").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         true
                     } catch (_: Throwable) {
                         false
                     }
-                    if (!launched) {
+                    if (!ok) {
                         try {
                             startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Throwable) {
@@ -109,10 +147,7 @@ class IslandNotificationListener : NotificationListenerService() {
                     MediaCommand.NEXT -> c.transportControls.skipToNext()
                     MediaCommand.PREVIOUS -> c.transportControls.skipToPrevious()
                     MediaCommand.OPEN_APP -> {
-                        try {
-                            c.sessionActivity?.send()
-                        } catch (_: Throwable) {
-                        }
+                        try { c.sessionActivity?.send() } catch (_: Throwable) {}
                     }
                     MediaCommand.OPEN_OUTPUT_SWITCHER -> Unit
                 }
@@ -135,44 +170,43 @@ class IslandNotificationListener : NotificationListenerService() {
         pushCurrentMedia()
     }
 
-    private fun recordLyricLine(raw: String?) {
-        val line = raw?.trim().orEmpty()
-        if (line.isEmpty() || line == lastLyricLine) return
-        val now = System.currentTimeMillis()
-        if (lastLyricTimeMs > 0L) {
-            val delta = now - lastLyricTimeMs
-            if (delta in 1200L..12000L) {
-                estimatedLyricDurMs = delta
-            }
-        }
-        lastLyricLine = line
-        lastLyricTimeMs = now
-    }
-
     private fun pushCurrentMedia(overrideLyric: String? = null) {
         val cfg = IslandConfig.load(this)
         if (!cfg.enableMusic) return
         val controller = activeController ?: return
         val meta = controller.metadata ?: return
-        val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
-        val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+
+        val rawTitle = meta.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+        val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim().orEmpty()
+        val album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim().orEmpty()
+        val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
         val art: Bitmap? = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
         val pb = controller.playbackState
         val isPlaying = pb?.state == PlaybackState.STATE_PLAYING
         val pos = pb?.position?.coerceAtLeast(0L) ?: 0L
 
-        if (!overrideLyric.isNullOrBlank()) {
-            recordLyricLine(overrideLyric)
-        } else {
-            val displaySub = meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            if (!displaySub.isNullOrBlank() && displaySub != artist) {
-                recordLyricLine(displaySub)
-            }
+        // 判断是否为同一首歌（网易云蓝牙歌词会用每句歌词覆写 METADATA_KEY_TITLE！）
+        val trackSignature = "${controller.packageName}|$album|$duration"
+        val isSameTrack = (duration > 0L && duration == lastDurationMs) && (trackSignature == lastTrackKey)
+
+        if (!isSameTrack || realSongTitle.isBlank()) {
+            // 新歌首帧：保存真实歌名
+            realSongTitle = rawTitle.ifBlank { album }
+            lastTrackKey = trackSignature
+            lastDurationMs = duration
+            lastLyricLine = ""
+        } else if (rawTitle.isNotBlank() && rawTitle != realSongTitle && !isJunkLyric(rawTitle)) {
+            // 同一首歌期间 TITLE 频繁变化 -> 这就是网易云/QQ音乐的蓝牙歌词！
+            recordLyricLine(rawTitle)
         }
 
-        val currentLyric = lastLyricLine.ifBlank { artist }
+        if (!isJunkLyric(overrideLyric)) {
+            recordLyricLine(overrideLyric)
+        } else {
+            val dispSub = meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+            if (!isJunkLyric(dispSub) && dispSub != artist) recordLyricLine(dispSub)
+        }
 
         scope.launch {
             val palette = ColorExtractor.extract(art)
@@ -182,10 +216,10 @@ class IslandNotificationListener : NotificationListenerService() {
                 IslandState(
                     slotKey = "music",
                     type = IslandType.MUSIC,
-                    title = title,
+                    title = realSongTitle.ifBlank { rawTitle },
                     subtitle = artist,
                     appName = appLabel,
-                    lyricLine = currentLyric,
+                    lyricLine = lastLyricLine,
                     lyricDurationMs = estimatedLyricDurMs,
                     packageName = controller.packageName,
                     coverBitmap = art,
@@ -200,6 +234,35 @@ class IslandNotificationListener : NotificationListenerService() {
         }
     }
 
+    private val ignoredPackages = setOf(
+        "android",
+        "com.android.systemui",
+        "com.android.settings",
+        "com.android.vending",
+        "com.google.android.gms",
+        "com.miui.contentextension", // 传送门
+        "com.miui.securitycenter",   // 手机管家/安全中心
+        "com.miui.powerkeeper",      // 电量与性能
+        "com.miui.daemon",
+        "com.miui.misound",          // 全场景音乐/音效服务
+        "com.xiaomi.misound",
+        "com.miui.touchassistant",   // 悬浮球
+        "com.xiaomi.mirror",         // 跨屏协作常驻
+        "com.miui.core"
+    )
+
+    private fun isNoisySystemNotification(pkg: String, title: String, text: String): Boolean {
+        val p = pkg.lowercase()
+        if (ignoredPackages.any { p == it || p.startsWith("$it.") }) return true
+        val combined = "$title $text"
+        return combined.contains("全场景音乐") ||
+            combined.contains("传送门") ||
+            combined.contains("正在后台运行") ||
+            combined.contains("正在显示在其他应用的上层") ||
+            combined.contains("无障碍") ||
+            combined.contains("超级岛运行中")
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val cfg = IslandConfig.load(this)
         if (sbn.packageName == packageName) return
@@ -207,7 +270,6 @@ class IslandNotificationListener : NotificationListenerService() {
         val extras = notification.extras
         val pkgLower = sbn.packageName.lowercase()
 
-        // 捕获网易云 / QQ音乐 / 酷狗 / 汽水等音乐通知中的实时歌词 tickerText
         val isMusicPkg = pkgLower.contains("cloudmusic") || pkgLower.contains("qqmusic") ||
             pkgLower.contains("kugou") || pkgLower.contains("kuwo") || pkgLower.contains("soda") ||
             pkgLower.contains("music") || pkgLower.contains("spotify")
@@ -218,8 +280,8 @@ class IslandNotificationListener : NotificationListenerService() {
             val ticker = notification.tickerText?.toString()?.trim()
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
             val lyricCandidate = when {
-                !ticker.isNullOrBlank() && ticker.length > 1 -> ticker
-                !text.isNullOrBlank() && text.length > 2 -> text
+                !isJunkLyric(ticker) -> ticker
+                !isJunkLyric(text) -> text
                 else -> null
             }
             pushCurrentMedia(overrideLyric = lyricCandidate)
@@ -237,6 +299,7 @@ class IslandNotificationListener : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         if (title.isEmpty() && text.isEmpty()) return
+        if (!isCall && !isTimer && !isRecorder && isNoisySystemNotification(sbn.packageName, title, text)) return
 
         scope.launch {
             val messageImage = extractNotificationImage(notification)
@@ -300,16 +363,14 @@ class IslandNotificationListener : NotificationListenerService() {
                 val bmp = lastSenderIcon.toIcon(this).loadDrawable(this)?.toBitmapSafe()
                 if (bmp != null) return bmp
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
         try {
             val largeIcon: Icon? = notification.getLargeIcon()
             if (largeIcon != null) {
                 val bmp = largeIcon.loadDrawable(this)?.toBitmapSafe()
                 if (bmp != null) return bmp
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
         try {
             val pic = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notification.extras.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java)
@@ -317,8 +378,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 notification.extras.getParcelable(Notification.EXTRA_PICTURE)
             }
             if (pic != null && !pic.isRecycled) return pic
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
         return try {
             val legacy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notification.extras.getParcelable(Notification.EXTRA_LARGE_ICON, Bitmap::class.java)
@@ -331,40 +391,27 @@ class IslandNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun loadAppBitmap(pkg: String): Bitmap? {
-        return try {
-            packageManager.getApplicationIcon(pkg).toBitmapSafe()
-        } catch (_: Throwable) {
-            null
-        }
-    }
+    private fun loadAppBitmap(pkg: String): Bitmap? = try {
+        packageManager.getApplicationIcon(pkg).toBitmapSafe()
+    } catch (_: Throwable) { null }
 
-    private fun loadAppName(pkg: String): String {
-        return try {
-            val info = packageManager.getApplicationInfo(pkg, 0)
-            packageManager.getApplicationLabel(info).toString()
-        } catch (_: Throwable) {
-            ""
-        }
-    }
+    private fun loadAppName(pkg: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Throwable) { "" }
 
-    private fun Drawable.toBitmapSafe(): Bitmap? {
-        return try {
-            if (this is BitmapDrawable && bitmap != null && !bitmap.isRecycled) {
-                bitmap
-            } else {
-                val w = if (intrinsicWidth > 0) intrinsicWidth.coerceAtMost(192) else 96
-                val h = if (intrinsicHeight > 0) intrinsicHeight.coerceAtMost(192) else 96
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                setBounds(0, 0, canvas.width, canvas.height)
-                draw(canvas)
-                bmp
-            }
-        } catch (_: Throwable) {
-            null
+    private fun Drawable.toBitmapSafe(): Bitmap? = try {
+        if (this is BitmapDrawable && bitmap != null && !bitmap.isRecycled) {
+            bitmap
+        } else {
+            val w = if (intrinsicWidth > 0) intrinsicWidth.coerceAtMost(192) else 96
+            val h = if (intrinsicHeight > 0) intrinsicHeight.coerceAtMost(192) else 96
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            setBounds(0, 0, canvas.width, canvas.height)
+            draw(canvas)
+            bmp
         }
-    }
+    } catch (_: Throwable) { null }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         val pkgLower = sbn.packageName.lowercase()
@@ -377,7 +424,7 @@ class IslandNotificationListener : NotificationListenerService() {
             sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
         val cur = IslandEventBus.state.value
         if (isMedia || (cur.type == IslandType.MUSIC && cur.packageName == sbn.packageName)) {
-            lastLyricLine = ""
+            resetLyricState()
             IslandEventBus.removeSlot("music")
         }
     }
