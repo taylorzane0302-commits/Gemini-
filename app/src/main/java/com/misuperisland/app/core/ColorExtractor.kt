@@ -10,11 +10,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 高级感专辑主题色提取引擎（v2）：
- * 1. 先做 32×32 像素级色度分析，精准识别黑白/灰度专辑（如阿黛尔《21》），
- *    杜绝低饱和灰像素被强行拉高饱和度变成脏红色。
- * 2. 黑白专辑自动匹配「钛银雾灰」高级冷调光影；
- * 3. 彩色专辑使用 Palette 主色 + 柔和 HSL 曲线压制过艳荧光感，还原小米超级岛的温暖/高级电影光效。
+ * 小米澎湃 OS 通透主题色提取引擎（v10）：
+ * - 摒弃死板纯黑边角：底座提升至丰富柔和的同色相深色（L=0.16~0.20）；
+ * - 黑白灰专辑（如阿黛尔《21》）自动保持「钛银雾灰」通透冷调，绝不误取红色。
  */
 object ColorExtractor {
 
@@ -43,16 +41,13 @@ object ColorExtractor {
                 Color.colorToHSV(px, hsv)
                 satSum += hsv[1]
                 lumSum += hsv[2]
-                if (chroma > 26 && hsv[2] > 0.14f) {
-                    chromaticCount++
-                }
+                if (chroma > 26 && hsv[2] > 0.14f) chromaticCount++
             }
 
             val chromaticRatio = chromaticCount.toFloat() / total
             val avgSat = satSum / total
             val avgLum = lumSum / total
 
-            // 如果画面 90% 以上都是低彩度黑白灰，直接走高级钛灰银冷光
             if (chromaticRatio < 0.10f || avgSat < 0.11f) {
                 return neutralSlatePalette(brightBias = avgLum)
             }
@@ -62,7 +57,6 @@ object ColorExtractor {
                 .clearFilters()
                 .generate()
 
-            // 按「饱和度适中 × 占比高」评分挑选最具高级感的候选色
             val candidates = listOfNotNull(
                 palette.vibrantSwatch,
                 palette.dominantSwatch,
@@ -71,7 +65,7 @@ object ColorExtractor {
                 palette.lightMutedSwatch
             ).filter { swatch ->
                 val hsl = swatch.hsl
-                hsl[1] >= 0.14f && hsl[2] in 0.12f..0.82f
+                hsl[1] >= 0.14f && hsl[2] in 0.14f..0.82f
             }
 
             val bestSwatch = candidates.maxByOrNull { sw ->
@@ -80,19 +74,17 @@ object ColorExtractor {
                 satScore * 0.55f + popScore * 0.45f
             } ?: return neutralSlatePalette(brightBias = avgLum)
 
-            val rawHsl = bestSwatch.hsl.clone()
-            val hue = rawHsl[0]
-            // 抑制脏荧光色，控制在高级莫兰迪~电影琥珀区间
-            val refinedSat = rawHsl[1].coerceIn(0.32f, 0.72f)
+            val hue = bestSwatch.hsl[0]
+            val refinedSat = bestSwatch.hsl[1].coerceIn(0.36f, 0.74f)
 
-            // 100% 不透明深炭底（略微染上 6% 同色相，整体更融合）
-            val baseColor = ColorUtils.HSLToColor(floatArrayOf(hue, (refinedSat * 0.28f).coerceAtMost(0.18f), 0.11f))
-            // 底部「手电筒往上打光」的主光源色
-            val spotlightGlow = ColorUtils.HSLToColor(floatArrayOf(hue, refinedSat, 0.46f))
-            // 左上角专辑后方的柔和暗色氛围光
-            val ambientWash = ColorUtils.HSLToColor(floatArrayOf((hue - 14f + 360f) % 360f, refinedSat * 0.78f, 0.24f))
-            // 音律条 / 亮部点缀色
-            val accentColor = ColorUtils.HSLToColor(floatArrayOf(hue, (refinedSat * 0.85f).coerceAtMost(0.76f), 0.72f))
+            // 通透同色相基底（彻底告别死黑硬边角！）
+            val baseColor = ColorUtils.HSLToColor(floatArrayOf(hue, (refinedSat * 0.42f).coerceAtMost(0.32f), 0.18f))
+            // 柔和居中向上弥散的明亮主题色
+            val spotlightGlow = ColorUtils.HSLToColor(floatArrayOf(hue, refinedSat, 0.50f))
+            // 两侧与左上角柔和同色氛围（无黑边割裂感）
+            val ambientWash = ColorUtils.HSLToColor(floatArrayOf((hue - 10f + 360f) % 360f, refinedSat * 0.68f, 0.30f))
+            // 音律条 / 下拉横条亮点色
+            val accentColor = ColorUtils.HSLToColor(floatArrayOf(hue, (refinedSat * 0.85f).coerceAtMost(0.76f), 0.76f))
 
             IslandPalette(
                 baseColor = baseColor,
@@ -106,17 +98,13 @@ object ColorExtractor {
         }
     }
 
-    /**
-     * 黑白/灰调专辑专属「钛银雾灰」高级配色（阿黛尔《21》等经典黑白封面）
-     */
     fun neutralSlatePalette(brightBias: Float = 0.4f): IslandPalette {
-        val glowLum = if (brightBias > 0.5f) 0.42f else 0.34f
-        val spotlight = ColorUtils.HSLToColor(floatArrayOf(220f, 0.06f, glowLum))
+        val glowLum = if (brightBias > 0.5f) 0.48f else 0.40f
         return IslandPalette(
-            baseColor = Color.parseColor("#18191E"),
-            spotlightGlow = spotlight,
-            ambientWash = Color.parseColor("#2A2C33"),
-            accentColor = Color.parseColor("#E6E8EE"),
+            baseColor = Color.parseColor("#262830"),
+            spotlightGlow = ColorUtils.HSLToColor(floatArrayOf(220f, 0.08f, glowLum)),
+            ambientWash = Color.parseColor("#353842"),
+            accentColor = Color.parseColor("#ECEEF4"),
             isMonochrome = true
         )
     }
