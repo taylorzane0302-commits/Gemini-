@@ -23,7 +23,8 @@ data class IslandConfig(
     val enableNotification: Boolean = true,
     val enablePullDownFreeform: Boolean = true,
     val enableThemeGradient: Boolean = true,
-    val enableAutoAvoidStatusBar: Boolean = true
+    val enableAutoAvoidStatusBar: Boolean = true,
+    val enableLocalBlur: Boolean = false
 ) {
     companion object {
         private const val PREF_NAME = "mi_super_island_prefs_v13"
@@ -47,7 +48,8 @@ data class IslandConfig(
                 enableNotification = sp.getBoolean("enable_notif", true),
                 enablePullDownFreeform = sp.getBoolean("enable_freeform", true),
                 enableThemeGradient = sp.getBoolean("enable_gradient", true),
-                enableAutoAvoidStatusBar = sp.getBoolean("enable_auto_avoid", true)
+                enableAutoAvoidStatusBar = sp.getBoolean("enable_auto_avoid", true),
+                enableLocalBlur = sp.getBoolean("enable_local_blur", false)
             )
         }
 
@@ -70,6 +72,7 @@ data class IslandConfig(
                 putBoolean("enable_freeform", cfg.enablePullDownFreeform)
                 putBoolean("enable_gradient", cfg.enableThemeGradient)
                 putBoolean("enable_auto_avoid", cfg.enableAutoAvoidStatusBar)
+                putBoolean("enable_local_blur", cfg.enableLocalBlur)
                 apply()
             }
         }
