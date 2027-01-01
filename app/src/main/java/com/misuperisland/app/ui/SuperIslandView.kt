@@ -278,7 +278,7 @@ class SuperIslandView(
         collapsedRow.setPadding(dp(10), 0, dp(10), 0)
 
         collapsedLeftIcon.scaleType = ImageView.ScaleType.CENTER_CROP
-        applyRoundedOutline(collapsedLeftIcon, 7f)
+        applyRoundedOutline(collapsedLeftIcon, 5.5f)
         collapsedRow.addView(collapsedLeftIcon, LinearLayout.LayoutParams(dp(22), dp(22)).apply {
             marginEnd = dp(7)
         })
@@ -295,7 +295,7 @@ class SuperIslandView(
         collapsedChargeRight.orientation = LinearLayout.HORIZONTAL
         collapsedChargeRight.gravity = Gravity.CENTER_VERTICAL
         collapsedChargePct.apply {
-            setTextColor(Color.parseColor("#66F09B"))
+            setTextColor(Color.parseColor("#3DF58C"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             fontFeatureSettings = "tnum"
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -353,7 +353,7 @@ class SuperIslandView(
         }
 
         musicCoverImg.scaleType = ImageView.ScaleType.CENTER_CROP
-        applyRoundedOutline(musicCoverImg, 13f)
+        applyRoundedOutline(musicCoverImg, 13.5f)
         musicCoverWrap.addView(musicCoverImg, LayoutParams(dp(54), dp(54)))
 
         val badgeBg = GradientDrawable().apply {
@@ -467,6 +467,7 @@ class SuperIslandView(
         ctrlRow.addView(iconBtn(btnLike, R.drawable.ic_heart_outline, 34) {
             isLikedLocal = !isLikedLocal
             btnLike.setImageResource(if (isLikedLocal) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline)
+            IslandEventBus.sendMediaCommand(MediaCommand.LIKE)
         }, LinearLayout.LayoutParams(0, dp(42), 1f))
 
         expandedMusicRoot.addView(ctrlRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -498,7 +499,7 @@ class SuperIslandView(
         expandedSystemRoot.setPadding(dp(16), dp(12), dp(16), dp(12))
 
         sysAvatarImg.scaleType = ImageView.ScaleType.CENTER_CROP
-        applyRoundedOutline(sysAvatarImg, 14f)
+        applyRoundedOutline(sysAvatarImg, 12f)
         sysAvatarWrap.addView(sysAvatarImg, LayoutParams(dp(48), dp(48)))
 
         val badgeRing = GradientDrawable().apply {
@@ -551,35 +552,33 @@ class SuperIslandView(
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             val snooze = currentState.snoozeIntent
             if (snooze != null) {
-                try { snooze.send() } catch (_: Throwable) {}
+                try {
+                    snooze.send()
+                } catch (_: Throwable) {}
                 onDismissRequested(currentState)
             } else {
                 toggleExpanded()
             }
         }
-        expandedSystemRoot.addView(sysRingBtn, LinearLayout.LayoutParams(dp(34), dp(34)).apply {
-            marginEnd = dp(8)
+        expandedSystemRoot.addView(sysRingBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+            marginEnd = dp(10)
         })
 
         sysCloseBtn.apply {
             setImageResource(R.drawable.ic_close_rounded)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.argb(46, 255, 255, 255))
+                setColor(Color.argb(42, 255, 255, 255))
             }
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(8), dp(8), dp(8), dp(8))
             setOnClickListener {
                 bounceClick(it)
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                val pi = currentState.dismissIntent ?: currentState.snoozeIntent
-                if (pi != null) {
-                    try { pi.send() } catch (_: Throwable) {}
-                }
                 onDismissRequested(currentState)
             }
         }
-        expandedSystemRoot.addView(sysCloseBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
+        expandedSystemRoot.addView(sysCloseBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
     }
 
     private fun updateLyricStyle() {
@@ -700,7 +699,7 @@ class SuperIslandView(
             }
             expand && currentState.type == IslandType.MUSIC -> {
                 val h = dp(config.expandedHeightDp).toFloat()
-                val r = dp(config.cornerRadiusDp).toFloat().coerceAtMost(dpF(28f)).coerceAtMost(h / 2f)
+                val r = dp(config.cornerRadiusDp).toFloat().coerceAtMost(h / 2f)
                 Triple(dp(config.expandedWidthDp).toFloat().coerceAtMost(screenMaxW), h, r)
             }
             expand -> {
@@ -810,7 +809,7 @@ class SuperIslandView(
                 sysBadge.text = state.badgeText.ifBlank { "1" }
                 sysBadge.visibility = if (state.badgeText.isNotBlank() || state.type == IslandType.CALL_OR_SYSTEM) View.VISIBLE else View.GONE
                 sysRingBtn.ringColor = state.palette.accentColor
-                sysRingBtn.progress = if (state.ringProgress > 0f) state.ringProgress else 0.72f
+                sysRingBtn.progress = if (state.isAlarmRinging) 1.0f else if (state.ringProgress > 0f) state.ringProgress else 0.72f
                 sysRingBtn.visibility = if (state.ringProgress > 0f) View.VISIBLE else View.GONE
                 animatePalette(state.palette)
             }
@@ -898,8 +897,9 @@ class SuperIslandView(
         isExpanded = expand
 
         val (targetW, targetH, targetR) = targetMetrics(expand)
-        val stiffness = (320f * config.springSpeed).coerceIn(200f, 580f)
-        val damping = if (expand) 0.82f else 0.88f
+        val baseStiff = if (expand) 380f else 440f
+        val stiffness = (baseStiff * config.springSpeed).coerceIn(220f, 660f)
+        val damping = if (expand) 0.84f else 0.90f
 
         // 展开前先一次性扩大窗口容器，动画全过程零 WindowManager IPC！
         if (expand) {
@@ -980,12 +980,12 @@ class SuperIslandView(
             MotionEvent.ACTION_MOVE -> {
                 val dy = event.rawY - downY
                 val startedOnHandleZone = isExpanded && (downY >= animHeightPx * 0.52f)
-                if (startedOnHandleZone && dy > 0f && config.enablePullDownFreeform) {
+                if (startedOnHandleZone && dy > 0f && config.enablePullDownFreeform && currentState.supportsFreeform) {
                     pullOffsetY = (dy * 0.22f).coerceAtMost(dpF(12f))
                     invalidate()
                 }
                 if (!gestureHandled) {
-                    if (startedOnHandleZone && dy > dp(48) && config.enablePullDownFreeform) {
+                    if (startedOnHandleZone && dy > dp(48) && config.enablePullDownFreeform && currentState.supportsFreeform) {
                         gestureHandled = true
                         pullOffsetY = 0f
                         invalidate()
@@ -1021,7 +1021,7 @@ class SuperIslandView(
         val bottom = top + ch
 
         val hasDetachedSub = !isExpanded && secondaryState != null && currentState.type != IslandType.IDLE
-        val gapPx = dpF(6f)
+        val gapPx = dpF(config.splitGapDp.coerceIn(2, 16).toFloat())
         val subSize = ch
         val mainRight = if (hasDetachedSub) (right - subSize - gapPx).coerceAtLeast(left + ch) else right
         val mainW = mainRight - left
@@ -1040,50 +1040,51 @@ class SuperIslandView(
         canvas.save()
         canvas.clipPath(clipPath)
 
-        // ① 100% 不透明同色相通透基底（告别死黑硬边角）
+        // ① 100% 不透明官方深色基底（快充严格使用纯黑曜石 #0D0E11）
         bgPaint.shader = null
-        val cardAlpha = if (isExpanded && config.enableLocalBlur) 202 else 255
-        bgPaint.color = ColorUtils.setAlphaComponent(curBaseColor, cardAlpha)
+        bgPaint.color = if (currentState.type == IslandType.CHARGING) {
+            Color.parseColor("#0D0E11")
+        } else {
+            ColorUtils.setAlphaComponent(curBaseColor, 255)
+        }
         canvas.drawRect(capsuleRect, bgPaint)
 
-        // ② 居中对称、宽幅通透的「小米官方原生向上弥散渐变」（不再偏左下角！）
+        // ② 参照官方澎湃 OS 超级岛（Chill / Night / 倒计时）：丝滑通透全幅弥散渐变（无生硬手电筒斑点）
         if (currentState.type != IslandType.CHARGING && currentState.type != IslandType.IDLE && config.enableThemeGradient) {
-            val g = config.glowIntensity.coerceIn(0.22f, 1.0f)
+            val g = config.glowIntensity.coerceIn(0.18f, 1.0f)
+            val topCol = ColorUtils.blendARGB(curBaseColor, curAmbientColor, 0.48f * g)
+            val midCol = ColorUtils.blendARGB(curBaseColor, curSpotColor, 0.54f * g)
+            val botCol = ColorUtils.blendARGB(curBaseColor, curSpotColor, 0.88f * g)
 
-            // 全宽竖向通透底层过渡（顶部深柔同色 → 底部饱满主题色）
             ambientPaint.shader = LinearGradient(
-                left, top, left, bottom,
-                intArrayOf(
-                    ColorUtils.blendARGB(curBaseColor, curAmbientColor, 0.35f * g),
-                    ColorUtils.blendARGB(curBaseColor, curAmbientColor, 0.65f * g),
-                    ColorUtils.blendARGB(curBaseColor, curSpotColor, 0.85f * g)
-                ),
-                floatArrayOf(0f, 0.58f, 1f),
+                left + mainW * 0.12f, top, left + mainW * 0.88f, bottom,
+                intArrayOf(topCol, midCol, botCol),
+                floatArrayOf(0f, 0.52f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRect(capsuleRect, ambientPaint)
 
-            // 严格正中底部的宽幅柔和光晕（像官方超级岛通透上打光）
+            // 宽幅极柔底部辉光，过渡均匀不抢字
             val spotCx = left + mainW * 0.50f
-            val spotCy = top + ch * 1.08f
-            val spotR = max(mainW * 0.78f, ch * 1.42f)
+            val spotCy = top + ch * 1.15f
+            val spotR = max(mainW * 0.92f, ch * 1.75f)
             spotPaint.shader = RadialGradient(
                 spotCx, spotCy, spotR,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(curSpotColor, (220 * g).toInt()),
-                    ColorUtils.setAlphaComponent(curSpotColor, (118 * g).toInt()),
+                    ColorUtils.setAlphaComponent(curSpotColor, (150 * g).toInt()),
+                    ColorUtils.setAlphaComponent(curSpotColor, (64 * g).toInt()),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.52f, 1f),
+                floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRect(capsuleRect, spotPaint)
         } else if (currentState.type == IslandType.CHARGING) {
             spotPaint.shader = RadialGradient(
-                mainRight - dpF(22f), top + ch / 2f, ch * 1.35f,
+                mainRight - dpF(18f), top + ch / 2f, ch * 1.20f,
                 intArrayOf(
-                    Color.argb(170, 72, 245, 148),
-                    Color.argb(56, 36, 165, 110),
+                    Color.argb(140, 61, 245, 140),
+                    Color.argb(42, 24, 150, 92),
                     Color.TRANSPARENT
                 ),
                 floatArrayOf(0f, 0.52f, 1f),
@@ -1127,7 +1128,7 @@ class SuperIslandView(
         // ⑤ 无边框纯净圆角边缘（还原小米官方原生超级岛）
 
         // ⑥ 展开态底部「随主题色变化的下拉横条」（复刻图 1，下拉展开小窗！）
-        if (isExpanded && (currentState.supportsFreeform || currentState.type == IslandType.MUSIC || currentState.type == IslandType.NOTIFICATION)) {
+        if (isExpanded && currentState.supportsFreeform && currentState.type != IslandType.CHARGING) {
             val barW = dpF(56f)
             val barH = dpF(4f)
             val bx = left + (cw - barW) / 2f
