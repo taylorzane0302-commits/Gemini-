@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -134,6 +135,8 @@ class SuperIslandView(
     }
     private var showLyrics = false
     private var lastBoundLrcKey: String = ""
+    private var lastTrackVisualKey: String = ""
+    private val glowMatrix = Matrix()
     private var syncedLrcLine: String = ""
     private var syncedLrcDurMs: Long = 3600L
     private var measuredSafeWidthPx: Float? = null
@@ -758,10 +761,37 @@ class SuperIslandView(
                     lastBoundLrcKey = state.lrcKey
                     syncedLrcLine = ""
                 }
-                collapsedTitle.text = state.title.ifBlank { "正在播放" }
+                val visualTrackKey = "${state.title}|${state.subtitle}"
+                val isTrackSwitch = lastTrackVisualKey.isNotEmpty() && visualTrackKey != lastTrackVisualKey
+                lastTrackVisualKey = visualTrackKey
 
-                setRoundedBitmap(collapsedLeftIcon, state.coverBitmap, R.drawable.ic_music_note)
-                setRoundedBitmap(musicCoverImg, state.coverBitmap, R.drawable.ic_music_note)
+                if (isTrackSwitch) {
+                    collapsedTitle.animate().cancel()
+                    collapsedTitle.alpha = 0.25f
+                    collapsedTitle.text = state.title.ifBlank { "正在播放" }
+                    collapsedTitle.animate().alpha(1f).setDuration(240L).start()
+
+                    musicCoverImg.animate().cancel()
+                    musicCoverImg.alpha = 0.30f
+                    musicCoverImg.scaleX = 0.94f
+                    musicCoverImg.scaleY = 0.94f
+                    setRoundedBitmap(collapsedLeftIcon, state.coverBitmap, R.drawable.ic_music_note)
+                    setRoundedBitmap(musicCoverImg, state.coverBitmap, R.drawable.ic_music_note)
+                    musicCoverImg.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260L).setInterpolator(DecelerateInterpolator()).start()
+
+                    musicTitle.animate().cancel()
+                    musicArtist.animate().cancel()
+                    musicTitle.alpha = 0.15f
+                    musicArtist.alpha = 0.15f
+                    musicTitle.translationY = dpF(4f)
+                    musicArtist.translationY = dpF(4f)
+                    musicTitle.animate().alpha(1f).translationY(0f).setDuration(250L).setInterpolator(DecelerateInterpolator()).start()
+                    musicArtist.animate().alpha(1f).translationY(0f).setStartDelay(35L).setDuration(250L).setInterpolator(DecelerateInterpolator()).start()
+                } else {
+                    collapsedTitle.text = state.title.ifBlank { "正在播放" }
+                    setRoundedBitmap(collapsedLeftIcon, state.coverBitmap, R.drawable.ic_music_note)
+                    setRoundedBitmap(musicCoverImg, state.coverBitmap, R.drawable.ic_music_note)
+                }
                 if (state.appIconBitmap != null && !state.appIconBitmap.isRecycled) {
                     musicAppBadge.setImageBitmap(state.appIconBitmap)
                     musicAppBadge.visibility = View.VISIBLE
@@ -850,7 +880,7 @@ class SuperIslandView(
         val sC = curAccentColor
 
         colorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 420L
+            duration = 540L
             interpolator = DecelerateInterpolator()
             addUpdateListener {
                 val f = it.animatedFraction
@@ -1049,35 +1079,41 @@ class SuperIslandView(
         }
         canvas.drawRect(capsuleRect, bgPaint)
 
-        // ② 参照官方澎湃 OS 超级岛（Chill / Night / 倒计时）：丝滑通透全幅弥散渐变（无生硬手电筒斑点）
+        // ② 严格复刻官方 Chill / Night：深邃暗顶 + 底部正中向上打出的「椭圆形通透手电筒光束」
         if (currentState.type != IslandType.CHARGING && currentState.type != IslandType.IDLE && config.enableThemeGradient) {
-            val g = config.glowIntensity.coerceIn(0.18f, 1.0f)
-            val topCol = ColorUtils.blendARGB(curBaseColor, curAmbientColor, 0.48f * g)
-            val midCol = ColorUtils.blendARGB(curBaseColor, curSpotColor, 0.54f * g)
-            val botCol = ColorUtils.blendARGB(curBaseColor, curSpotColor, 0.88f * g)
+            val g = config.glowIntensity.coerceIn(0.20f, 1.0f)
 
+            // 底层暗→柔纵向微过渡（上半部始终压暗保持高质感对比，绝不发灰发闷！）
+            val topCol = ColorUtils.blendARGB(curBaseColor, Color.BLACK, 0.18f)
+            val midCol = ColorUtils.blendARGB(curBaseColor, curAmbientColor, 0.34f * g)
+            val botCol = ColorUtils.blendARGB(curBaseColor, curAmbientColor, 0.72f * g)
             ambientPaint.shader = LinearGradient(
-                left + mainW * 0.12f, top, left + mainW * 0.88f, bottom,
+                left, top, left, bottom,
                 intArrayOf(topCol, midCol, botCol),
-                floatArrayOf(0f, 0.52f, 1f),
+                floatArrayOf(0f, 0.54f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRect(capsuleRect, ambientPaint)
 
-            // 宽幅极柔底部辉光，过渡均匀不抢字
-            val spotCx = left + mainW * 0.50f
-            val spotCy = top + ch * 1.15f
-            val spotR = max(mainW * 0.92f, ch * 1.75f)
-            spotPaint.shader = RadialGradient(
-                spotCx, spotCy, spotR,
+            // 主光束：贴着底部正中向上辐射的宽幅椭圆手电筒光（进度条正下方最亮，向上柔和消散）
+            val spotCx = left + mainW * 0.48f
+            val spotCy = bottom + ch * 0.08f
+            val beamRadius = max(mainW * 0.46f, ch * 0.88f)
+            val coreShader = RadialGradient(
+                spotCx, spotCy, beamRadius,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(curSpotColor, (150 * g).toInt()),
-                    ColorUtils.setAlphaComponent(curSpotColor, (64 * g).toInt()),
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(curSpotColor, Color.WHITE, 0.10f), (242 * g).toInt().coerceIn(0, 255)),
+                    ColorUtils.setAlphaComponent(curSpotColor, (175 * g).toInt().coerceIn(0, 255)),
+                    ColorUtils.setAlphaComponent(curAmbientColor, (82 * g).toInt().coerceIn(0, 255)),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.55f, 1f),
+                floatArrayOf(0f, 0.34f, 0.68f, 1f),
                 Shader.TileMode.CLAMP
             )
+            glowMatrix.reset()
+            glowMatrix.setScale(1.42f, 0.96f, spotCx, spotCy)
+            coreShader.setLocalMatrix(glowMatrix)
+            spotPaint.shader = coreShader
             canvas.drawRect(capsuleRect, spotPaint)
         } else if (currentState.type == IslandType.CHARGING) {
             spotPaint.shader = RadialGradient(
