@@ -129,5 +129,6 @@ enum class MediaCommand {
     NEXT,
     PREVIOUS,
     OPEN_APP,
-    OPEN_OUTPUT_SWITCHER
+    OPEN_OUTPUT_SWITCHER,
+    LIKE
 }
