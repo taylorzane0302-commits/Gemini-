@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
                     type = IslandType.MUSIC,
                     title = "Chill",
                     subtitle = "Baby Tree",
+                    supportsFreeform = true,
                     lyricLine = "阳光穿过树梢的午后",
                     isPlaying = true,
                     positionMs = 105_000L,
@@ -85,6 +86,7 @@ class MainActivity : AppCompatActivity() {
                     type = IslandType.MUSIC,
                     title = "One And Only",
                     subtitle = "Adele",
+                    supportsFreeform = true,
                     lyricLine = "I dare you to let me be your one and only",
                     isPlaying = true,
                     positionMs = 132_000L,
@@ -116,6 +118,7 @@ class MainActivity : AppCompatActivity() {
                     type = IslandType.MUSIC,
                     title = "Chill",
                     subtitle = "Baby Tree",
+                    supportsFreeform = true,
                     lyricLine = "阳光穿过树梢的午后",
                     isPlaying = true,
                     positionMs = 105_000L,
@@ -144,26 +147,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindConfigToUi() {
-        binding.seekCollapsedW.progress = (config.collapsedWidthDp - 100).coerceIn(0, 160)
-        binding.seekCollapsedH.progress = (config.collapsedHeightDp - 26).coerceIn(0, 20)
-        binding.seekExpandedW.progress = (config.expandedWidthDp - 280).coerceIn(0, 110)
-        binding.seekExpandedH.progress = (config.expandedHeightDp - 120).coerceIn(0, 90)
-        binding.seekCornerR.progress = (config.cornerRadiusDp - 12).coerceIn(0, 30)
-        binding.seekTopMargin.progress = config.topMarginDp.coerceIn(0, 40)
-        binding.seekGlow.progress = (config.glowIntensity * 100).toInt().coerceIn(0, 100)
-        refreshLabels()
+        syncSlidersFromConfig()
+
+        binding.btnResetDefaults.setOnClickListener {
+            config = IslandConfig()
+            syncSlidersFromConfig()
+            syncSwitchesFromConfig()
+            saveAndBroadcast()
+            Toast.makeText(this, "已恢复默认居中参数", Toast.LENGTH_SHORT).show()
+        }
 
         val l = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 config = config.copy(
-                    collapsedWidthDp = 100 + binding.seekCollapsedW.progress,
-                    collapsedHeightDp = 26 + binding.seekCollapsedH.progress,
-                    expandedWidthDp = 280 + binding.seekExpandedW.progress,
-                    expandedHeightDp = 120 + binding.seekExpandedH.progress,
-                    cornerRadiusDp = 12 + binding.seekCornerR.progress,
+                    offsetXDp = binding.seekOffsetX.progress - 120,
                     topMarginDp = binding.seekTopMargin.progress,
-                    glowIntensity = binding.seekGlow.progress / 100f
+                    collapsedWidthDp = 88 + binding.seekCollapsedW.progress,
+                    collapsedHeightDp = 24 + binding.seekCollapsedH.progress,
+                    expandedWidthDp = 260 + binding.seekExpandedW.progress,
+                    expandedHeightDp = 140 + binding.seekExpandedH.progress,
+                    cornerRadiusDp = 12 + binding.seekCornerR.progress,
+                    splitGapDp = 2 + binding.seekSplitGap.progress,
+                    glowIntensity = binding.seekGlow.progress / 100f,
+                    springSpeed = 0.5f + binding.seekSpringSpeed.progress * 0.1f,
+                    musicAutoExpandMs = (1500L + binding.seekAutoExpandMs.progress * 500L)
                 )
                 refreshLabels()
                 saveAndBroadcast()
@@ -172,19 +180,14 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         }
         listOf(
+            binding.seekOffsetX, binding.seekTopMargin,
             binding.seekCollapsedW, binding.seekCollapsedH,
             binding.seekExpandedW, binding.seekExpandedH,
-            binding.seekCornerR, binding.seekTopMargin, binding.seekGlow
+            binding.seekCornerR, binding.seekSplitGap,
+            binding.seekGlow, binding.seekSpringSpeed, binding.seekAutoExpandMs
         ).forEach { it.setOnSeekBarChangeListener(l) }
 
-        binding.swAutoHide.isChecked = config.autoHideWhenIdle
-        binding.swMusic.isChecked = config.enableMusic
-        binding.swGradient.isChecked = config.enableThemeGradient
-        binding.swAutoAvoid.isChecked = config.enableAutoAvoidStatusBar
-        binding.swCharging.isChecked = config.enableCharging
-        binding.swNotif.isChecked = config.enableNotification
-        binding.swFreeform.isChecked = config.enablePullDownFreeform
-
+        syncSwitchesFromConfig()
         binding.swAutoHide.setOnCheckedChangeListener { _, v -> config = config.copy(autoHideWhenIdle = v); saveAndBroadcast() }
         binding.swMusic.setOnCheckedChangeListener { _, v -> config = config.copy(enableMusic = v); saveAndBroadcast() }
         binding.swGradient.setOnCheckedChangeListener { _, v -> config = config.copy(enableThemeGradient = v); saveAndBroadcast() }
@@ -194,14 +197,48 @@ class MainActivity : AppCompatActivity() {
         binding.swFreeform.setOnCheckedChangeListener { _, v -> config = config.copy(enablePullDownFreeform = v); saveAndBroadcast() }
     }
 
+    private fun syncSlidersFromConfig() {
+        binding.seekOffsetX.progress = (config.offsetXDp + 120).coerceIn(0, 240)
+        binding.seekTopMargin.progress = config.topMarginDp.coerceIn(0, 48)
+        binding.seekCollapsedW.progress = (config.collapsedWidthDp - 88).coerceIn(0, 172)
+        binding.seekCollapsedH.progress = (config.collapsedHeightDp - 24).coerceIn(0, 24)
+        binding.seekExpandedW.progress = (config.expandedWidthDp - 260).coerceIn(0, 124)
+        binding.seekExpandedH.progress = (config.expandedHeightDp - 140).coerceIn(0, 100)
+        binding.seekCornerR.progress = (config.cornerRadiusDp - 12).coerceIn(0, 32)
+        binding.seekSplitGap.progress = (config.splitGapDp - 2).coerceIn(0, 14)
+        binding.seekGlow.progress = (config.glowIntensity * 100).toInt().coerceIn(0, 100)
+        binding.seekSpringSpeed.progress = ((config.springSpeed - 0.5f) / 0.1f).toInt().coerceIn(0, 15)
+        binding.seekAutoExpandMs.progress = ((config.musicAutoExpandMs - 1500L) / 500L).toInt().coerceIn(0, 13)
+        refreshLabels()
+    }
+
+    private fun syncSwitchesFromConfig() {
+        binding.swAutoHide.isChecked = config.autoHideWhenIdle
+        binding.swMusic.isChecked = config.enableMusic
+        binding.swGradient.isChecked = config.enableThemeGradient
+        binding.swAutoAvoid.isChecked = config.enableAutoAvoidStatusBar
+        binding.swCharging.isChecked = config.enableCharging
+        binding.swNotif.isChecked = config.enableNotification
+        binding.swFreeform.isChecked = config.enablePullDownFreeform
+    }
+
     private fun refreshLabels() {
+        val xHint = when {
+            config.offsetXDp == 0 -> "居中"
+            config.offsetXDp < 0 -> "偏左"
+            else -> "偏右"
+        }
+        binding.tvOffsetX.text = "横向位置 X 偏移: ${config.offsetXDp} dp（$xHint）"
+        binding.tvTopMargin.text = "纵向位置 Y 距离: ${config.topMarginDp} dp"
         binding.tvCollapsedW.text = "收起宽度: ${config.collapsedWidthDp} dp"
         binding.tvCollapsedH.text = "收起高度: ${config.collapsedHeightDp} dp"
         binding.tvExpandedW.text = "展开宽度: ${config.expandedWidthDp} dp"
         binding.tvExpandedH.text = "展开高度: ${config.expandedHeightDp} dp"
         binding.tvCornerR.text = "圆角半径: ${config.cornerRadiusDp} dp"
-        binding.tvTopMargin.text = "顶部距离 Y: ${config.topMarginDp} dp"
-        binding.tvGlow.text = "底部手电筒光晕强度: ${(config.glowIntensity * 100).toInt()}%"
+        binding.tvSplitGap.text = "主副岛断开间距: ${config.splitGapDp} dp"
+        binding.tvGlow.text = "底部弥散光晕强度: ${(config.glowIntensity * 100).toInt()}%"
+        binding.tvSpringSpeed.text = "弹簧动画速度: ${String.format("%.1f", config.springSpeed)}x"
+        binding.tvAutoExpandMs.text = "音乐自动展开时长: ${String.format("%.1f", config.musicAutoExpandMs / 1000f)} 秒"
     }
 
     private fun saveAndBroadcast() {
