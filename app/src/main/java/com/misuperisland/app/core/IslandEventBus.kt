@@ -35,6 +35,13 @@ object IslandEventBus {
     private val _previewTrigger = MutableSharedFlow<IslandState>(extraBufferCapacity = 4)
     val previewTrigger = _previewTrigger.asSharedFlow()
 
+    private val _syncedLyrics = MutableStateFlow<Pair<String, List<LrcFetcher.LyricCue>>>("" to emptyList())
+    val syncedLyrics = _syncedLyrics.asStateFlow()
+
+    fun updateSyncedLyrics(key: String, cues: List<LrcFetcher.LyricCue>) {
+        _syncedLyrics.value = key to cues
+    }
+
     private fun slotFor(s: IslandState): String {
         if (s.slotKey != "default") return s.slotKey
         return when (s.type) {
