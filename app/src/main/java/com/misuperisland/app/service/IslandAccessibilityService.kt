@@ -191,7 +191,7 @@ class IslandAccessibilityService : AccessibilityService() {
                 islandView?.setExpanded(false)
                 mainHandler.postDelayed({
                     FreeformLauncher.openInFreeform(this, state.packageName, state.contentIntent)
-                }, 70L)
+                }, 36L)
                 scheduleHideIfNotEssential()
             },
             onDismissRequested = { state ->
@@ -209,6 +209,7 @@ class IslandAccessibilityService : AccessibilityService() {
                 IslandEventBus.swapPrimaryAndSecondary()
             },
             onUserInteracted = { expandedNow ->
+                applyCrossWindowBlur(expandedNow)
                 if (expandedNow) {
                     scheduleCollapseTimer()
                     mainHandler.removeCallbacks(progressTicker)
@@ -338,7 +339,8 @@ class IslandAccessibilityService : AccessibilityService() {
                 if (lp != null) {
                     lp.width = dp(config.collapsedWidthDp)
                     lp.height = dp(config.collapsedHeightDp)
-                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    lp.flags = (lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) lp.blurBehindRadius = 0
                     safeUpdateLayout()
                 }
             }
@@ -350,6 +352,25 @@ class IslandAccessibilityService : AccessibilityService() {
         lp.x = dp(config.offsetXDp)
         lp.y = dp(config.topMarginDp)
         safeUpdateLayout()
+    }
+
+    private fun applyCrossWindowBlur(expanded: Boolean) {
+        val lp = layoutParams ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val supported = try {
+                windowManager.isCrossWindowBlurEnabled
+            } catch (_: Throwable) {
+                false
+            }
+            if (expanded && config.enableCrossWindowBlur && supported) {
+                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                lp.blurBehindRadius = dp(28)
+            } else {
+                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                lp.blurBehindRadius = 0
+            }
+            safeUpdateLayout()
+        }
     }
 
     private fun safeUpdateLayout() {
