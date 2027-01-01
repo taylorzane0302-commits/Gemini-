@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * 超级岛外观与交互配置（v2：默认 100% 纯色不透明，完全复刻小米澎湃 OS 超级岛质感）
+ * 超级岛外观与交互配置（v15：居中回归 + 全自由度参数调节 + 100% 实色不透明原生质感）
  */
 data class IslandConfig(
     val collapsedWidthDp: Int = 132,
@@ -14,7 +14,8 @@ data class IslandConfig(
     val cornerRadiusDp: Int = 30,
     val topMarginDp: Int = 5,
     val offsetXDp: Int = 0,
-    val glowIntensity: Float = 0.72f,    // 底部手电筒打光渐变强度
+    val splitGapDp: Int = 6,
+    val glowIntensity: Float = 0.72f,
     val springSpeed: Float = 1.0f,
     val musicAutoExpandMs: Long = 3800L,
     val autoHideWhenIdle: Boolean = true,
@@ -23,11 +24,10 @@ data class IslandConfig(
     val enableNotification: Boolean = true,
     val enablePullDownFreeform: Boolean = true,
     val enableThemeGradient: Boolean = true,
-    val enableAutoAvoidStatusBar: Boolean = true,
-    val enableLocalBlur: Boolean = false
+    val enableAutoAvoidStatusBar: Boolean = true
 ) {
     companion object {
-        private const val PREF_NAME = "mi_super_island_prefs_v13"
+        private const val PREF_NAME = "mi_super_island_prefs_v16"
 
         fun load(context: Context): IslandConfig {
             val sp: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -39,6 +39,7 @@ data class IslandConfig(
                 cornerRadiusDp = sp.getInt("corner_r", 30),
                 topMarginDp = sp.getInt("top_margin", 5),
                 offsetXDp = sp.getInt("offset_x", 0),
+                splitGapDp = sp.getInt("split_gap", 6),
                 glowIntensity = sp.getFloat("glow_intensity", 0.72f),
                 springSpeed = sp.getFloat("spring_speed", 1.0f),
                 musicAutoExpandMs = sp.getLong("music_expand_ms", 3800L),
@@ -48,8 +49,7 @@ data class IslandConfig(
                 enableNotification = sp.getBoolean("enable_notif", true),
                 enablePullDownFreeform = sp.getBoolean("enable_freeform", true),
                 enableThemeGradient = sp.getBoolean("enable_gradient", true),
-                enableAutoAvoidStatusBar = sp.getBoolean("enable_auto_avoid", true),
-                enableLocalBlur = sp.getBoolean("enable_local_blur", false)
+                enableAutoAvoidStatusBar = sp.getBoolean("enable_auto_avoid", true)
             )
         }
 
@@ -62,6 +62,7 @@ data class IslandConfig(
                 putInt("corner_r", cfg.cornerRadiusDp)
                 putInt("top_margin", cfg.topMarginDp)
                 putInt("offset_x", cfg.offsetXDp)
+                putInt("split_gap", cfg.splitGapDp)
                 putFloat("glow_intensity", cfg.glowIntensity)
                 putFloat("spring_speed", cfg.springSpeed)
                 putLong("music_expand_ms", cfg.musicAutoExpandMs)
@@ -72,7 +73,6 @@ data class IslandConfig(
                 putBoolean("enable_freeform", cfg.enablePullDownFreeform)
                 putBoolean("enable_gradient", cfg.enableThemeGradient)
                 putBoolean("enable_auto_avoid", cfg.enableAutoAvoidStatusBar)
-                putBoolean("enable_local_blur", cfg.enableLocalBlur)
                 apply()
             }
         }
