@@ -14,6 +14,8 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -56,22 +58,31 @@ class IslandNotificationListener : NotificationListenerService() {
     private var isLiveBtLyric: Boolean = false
     private var lastFetchedLrcKey: String = ""
     private var musicLikeIntent: PendingIntent? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingMusicRemove = Runnable {
+        resetLyricState()
+        IslandEventBus.removeSlot("music")
+    }
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             val st = state?.state
             if (st == PlaybackState.STATE_STOPPED || st == PlaybackState.STATE_NONE) {
-                resetLyricState()
-                IslandEventBus.removeSlot("music")
+                mainHandler.removeCallbacks(pendingMusicRemove)
+                mainHandler.postDelayed(pendingMusicRemove, 480L)
             } else {
+                mainHandler.removeCallbacks(pendingMusicRemove)
                 pushCurrentMedia()
             }
         }
-        override fun onMetadataChanged(metadata: MediaMetadata?) = pushCurrentMedia()
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            mainHandler.removeCallbacks(pendingMusicRemove)
+            pushCurrentMedia()
+        }
         override fun onSessionDestroyed() {
             activeController = null
-            resetLyricState()
-            IslandEventBus.removeSlot("music")
+            mainHandler.removeCallbacks(pendingMusicRemove)
+            mainHandler.postDelayed(pendingMusicRemove, 480L)
         }
     }
 
@@ -391,8 +402,14 @@ class IslandNotificationListener : NotificationListenerService() {
             val appIcon = loadAppBitmap(sbn.packageName)
             val appLabel = loadAppName(sbn.packageName)
             val basePalette = ColorExtractor.extract(messageImage ?: appIcon)
+            val isAlarmRingingHint = isTimer && (
+                notification.category == Notification.CATEGORY_ALARM ||
+                    title.contains("响铃") || text.contains("响铃") ||
+                    title.contains("闹钟") || text.contains("闹钟")
+                )
             val curatedPalette = when {
-                isTimer -> SystemThemes.timerAmber()
+                isAlarmRingingHint -> SystemThemes.timerAmber()
+                isTimer -> SystemThemes.timerBlue()
                 isRecorder -> SystemThemes.recorderCrimson()
                 isCall -> SystemThemes.callEmerald()
                 else -> SystemThemes.forAppPackage(sbn.packageName, basePalette)
@@ -531,13 +548,14 @@ class IslandNotificationListener : NotificationListenerService() {
             sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
         val cur = IslandEventBus.state.value
         if (isMedia || (cur.type == IslandType.MUSIC && cur.packageName == sbn.packageName)) {
-            resetLyricState()
-            IslandEventBus.removeSlot("music")
+            mainHandler.removeCallbacks(pendingMusicRemove)
+            mainHandler.postDelayed(pendingMusicRemove, 480L)
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacks(pendingMusicRemove)
         activeController?.unregisterCallback(controllerCallback)
         scope.cancel()
     }
