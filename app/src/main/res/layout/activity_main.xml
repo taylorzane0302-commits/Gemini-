@@ -16,7 +16,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="小米超级岛 v9"
+            android:text="小米超级岛 v11.1"
             android:textColor="@color/text_primary"
             android:textSize="30sp"
             android:textStyle="bold" />
@@ -25,7 +25,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="小米 10S · 安卓 13 专属丝滑版（60Hz/90Hz 自适应）"
+            android:text="Mi 10S · HyperOS 1.0.4.0 · 超椭圆 & 跨窗口毛玻璃版"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
@@ -139,7 +139,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="预览双岛切分"
+                    android:text="预览独立双岛"
                     app:cornerRadius="14dp" />
             </LinearLayout>
         </LinearLayout>
@@ -295,7 +295,21 @@
                 android:id="@+id/swGradient"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="底部主题色手电筒光晕渐变"
+                android:text="通透主题色向上弥散渐变"
+                android:textColor="@color/text_primary" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/swBlur"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="安卓13原生跨窗口毛玻璃（仅展开态生效）"
+                android:textColor="@color/text_primary" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/swAutoAvoid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="智能避让状态栏（防挡时间/VPN/信号）"
                 android:textColor="@color/text_primary" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
