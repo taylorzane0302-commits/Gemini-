@@ -16,7 +16,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="小米超级岛 v13"
+            android:text="小米超级岛 v16"
             android:textColor="@color/text_primary"
             android:textSize="30sp"
             android:textStyle="bold" />
@@ -25,7 +25,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Mi 10S · HyperOS 1.0.4.0 · 实时防挡 + 真同步歌词"
+            android:text="Mi 10S · HyperOS 1.0.4.0 · 官方规范美学精修 + 居中精调 + 真按钮"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
@@ -152,41 +152,85 @@
             android:orientation="vertical"
             android:padding="16dp">
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="位置、尺寸、圆角与动效精调"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnResetDefaults"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
+                    android:text="恢复默认" />
+            </LinearLayout>
+
             <TextView
+                android:id="@+id/tvOffsetX"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="尺寸、圆角与打光强度"
-                android:textColor="@color/text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:layout_marginTop="10dp"
+                android:text="横向位置 X 偏移: 0 dp（居中）"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+            <SeekBar
+                android:id="@+id/seekOffsetX"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="240" />
+
+            <TextView
+                android:id="@+id/tvTopMargin"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="纵向位置 Y 距离: 5 dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+            <SeekBar
+                android:id="@+id/seekTopMargin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="48" />
 
             <TextView
                 android:id="@+id/tvCollapsedW"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="收起宽度: 166 dp"
+                android:layout_marginTop="6dp"
+                android:text="收起宽度: 132 dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
             <SeekBar
                 android:id="@+id/seekCollapsedW"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="160" />
+                android:max="172" />
 
             <TextView
                 android:id="@+id/tvCollapsedH"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="收起高度: 36 dp"
+                android:text="收起高度: 32 dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
             <SeekBar
                 android:id="@+id/seekCollapsedH"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="20" />
+                android:max="24" />
 
             <TextView
                 android:id="@+id/tvExpandedW"
@@ -200,21 +244,21 @@
                 android:id="@+id/seekExpandedW"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="110" />
+                android:max="124" />
 
             <TextView
                 android:id="@+id/tvExpandedH"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="展开高度: 178 dp"
+                android:text="展开高度: 188 dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
             <SeekBar
                 android:id="@+id/seekExpandedH"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="90" />
+                android:max="100" />
 
             <TextView
                 android:id="@+id/tvCornerR"
@@ -228,28 +272,28 @@
                 android:id="@+id/seekCornerR"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="30" />
+                android:max="32" />
 
             <TextView
-                android:id="@+id/tvTopMargin"
+                android:id="@+id/tvSplitGap"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="顶部距离 Y: 6 dp"
+                android:text="主副岛断开间距: 6 dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
             <SeekBar
-                android:id="@+id/seekTopMargin"
+                android:id="@+id/seekSplitGap"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="40" />
+                android:max="14" />
 
             <TextView
                 android:id="@+id/tvGlow"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="底部手电筒光晕强度: 72%"
+                android:text="底部弥散光晕强度: 72%"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
             <SeekBar
@@ -257,6 +301,34 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:max="100" />
+
+            <TextView
+                android:id="@+id/tvSpringSpeed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="弹簧动画速度: 1.0x"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+            <SeekBar
+                android:id="@+id/seekSpringSpeed"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="15" />
+
+            <TextView
+                android:id="@+id/tvAutoExpandMs"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="音乐自动展开时长: 3.8 秒"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+            <SeekBar
+                android:id="@+id/seekAutoExpandMs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="13" />
         </LinearLayout>
 
         <LinearLayout
@@ -323,7 +395,7 @@
                 android:id="@+id/swFreeform"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="下拉超级岛打开应用小窗"
+                android:text="下拉超级岛打开应用小窗（仅音乐/通知）"
                 android:textColor="@color/text_primary" />
         </LinearLayout>
 
