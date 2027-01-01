@@ -19,6 +19,7 @@ import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import com.misuperisland.app.core.ColorExtractor
 import com.misuperisland.app.core.IslandEventBus
+import com.misuperisland.app.core.LrcFetcher
 import com.misuperisland.app.core.MediaCommand
 import com.misuperisland.app.core.SystemThemes
 import com.misuperisland.app.model.IslandConfig
@@ -44,11 +45,15 @@ class IslandNotificationListener : NotificationListenerService() {
     private var activeController: MediaController? = null
 
     private var realSongTitle: String = ""
+    private var currentArtist: String = ""
+    private var currentAlbum: String = ""
     private var lastTrackKey: String = ""
     private var lastDurationMs: Long = -1L
     private var lastLyricLine: String = ""
     private var lastLyricTimeMs: Long = 0L
     private var estimatedLyricDurMs: Long = 3600L
+    private var isLiveBtLyric: Boolean = false
+    private var lastFetchedLrcKey: String = ""
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
@@ -70,10 +75,29 @@ class IslandNotificationListener : NotificationListenerService() {
 
     private fun resetLyricState() {
         realSongTitle = ""
+        currentArtist = ""
+        currentAlbum = ""
         lastTrackKey = ""
         lastDurationMs = -1L
         lastLyricLine = ""
         lastLyricTimeMs = 0L
+        isLiveBtLyric = false
+        lastFetchedLrcKey = ""
+        IslandEventBus.updateSyncedLyrics("", emptyList())
+    }
+
+    private fun isMetadataEcho(candidate: String): Boolean {
+        val c = candidate.trim().lowercase()
+        if (c.isEmpty()) return true
+        val t = realSongTitle.trim().lowercase()
+        val a = currentArtist.trim().lowercase()
+        val al = currentAlbum.trim().lowercase()
+        if (t.isNotEmpty() && c == t) return true
+        if (a.isNotEmpty() && c == a) return true
+        if (al.isNotEmpty() && c == al) return true
+        if (t.isNotEmpty() && a.isNotEmpty() && (c == "$t - $a" || c == "$t · $a" || c == "$a - $t")) return true
+        if (a.isNotEmpty() && al.isNotEmpty() && (c == "$a - $al" || c == "$a · $al" || c == "$al - $a" || c == "$al · $a")) return true
+        return false
     }
 
     private fun isJunkLyric(text: String?): Boolean {
@@ -89,10 +113,10 @@ class IslandNotificationListener : NotificationListenerService() {
             t.startsWith("点击")
     }
 
-    private fun recordLyricLine(raw: String?) {
+    private fun recordLyricLine(raw: String?, fromBtTitle: Boolean = false) {
         if (isJunkLyric(raw)) return
         val line = raw!!.trim()
-        if (line == lastLyricLine || line == realSongTitle) return
+        if (line == lastLyricLine || isMetadataEcho(line)) return
         val now = System.currentTimeMillis()
         if (lastLyricTimeMs > 0L) {
             val delta = now - lastLyricTimeMs
@@ -102,6 +126,9 @@ class IslandNotificationListener : NotificationListenerService() {
         }
         lastLyricLine = line
         lastLyricTimeMs = now
+        if (fromBtTitle) {
+            isLiveBtLyric = true
+        }
     }
 
     override fun onListenerConnected() {
@@ -191,21 +218,40 @@ class IslandNotificationListener : NotificationListenerService() {
         val isSameTrack = (duration > 0L && duration == lastDurationMs) && (trackSignature == lastTrackKey)
 
         if (!isSameTrack || realSongTitle.isBlank()) {
-            // 新歌首帧：保存真实歌名
+            // 新歌首帧：保存真实歌名、歌手、专辑，严禁把专辑名误认成歌词！
             realSongTitle = rawTitle.ifBlank { album }
+            currentArtist = artist
+            currentAlbum = album
             lastTrackKey = trackSignature
             lastDurationMs = duration
             lastLyricLine = ""
-        } else if (rawTitle.isNotBlank() && rawTitle != realSongTitle && !isJunkLyric(rawTitle)) {
-            // 同一首歌期间 TITLE 频繁变化 -> 这就是网易云/QQ音乐的蓝牙歌词！
-            recordLyricLine(rawTitle)
+            isLiveBtLyric = false
+        } else {
+            if (artist.isNotBlank()) currentArtist = artist
+            if (album.isNotBlank()) currentAlbum = album
+            if (rawTitle.isNotBlank() && rawTitle != realSongTitle && !isJunkLyric(rawTitle) && !isMetadataEcho(rawTitle)) {
+                // 同一首歌期间 TITLE 频繁变化 -> 这就是网易云/QQ音乐的蓝牙歌词！
+                recordLyricLine(rawTitle, fromBtTitle = true)
+            }
         }
 
-        if (!isJunkLyric(overrideLyric)) {
-            recordLyricLine(overrideLyric)
-        } else {
-            val dispSub = meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            if (!isJunkLyric(dispSub) && dispSub != artist) recordLyricLine(dispSub)
+        if (!isJunkLyric(overrideLyric) && !isMetadataEcho(overrideLyric!!)) {
+            recordLyricLine(overrideLyric, fromBtTitle = false)
+        }
+
+        val lrcKey = LrcFetcher.makeKey(realSongTitle, currentArtist, currentAlbum)
+        if (lrcKey != lastFetchedLrcKey && realSongTitle.isNotBlank()) {
+            lastFetchedLrcKey = lrcKey
+            val fetchTitle = realSongTitle
+            val fetchArtist = currentArtist
+            val fetchAlbum = currentAlbum
+            val fetchDur = duration
+            scope.launch(Dispatchers.IO) {
+                val cues = LrcFetcher.fetchSyncedLyricsBlocking(fetchTitle, fetchArtist, fetchAlbum, fetchDur)
+                if (lastFetchedLrcKey == lrcKey) {
+                    IslandEventBus.updateSyncedLyrics(lrcKey, cues)
+                }
+            }
         }
 
         scope.launch {
@@ -217,10 +263,12 @@ class IslandNotificationListener : NotificationListenerService() {
                     slotKey = "music",
                     type = IslandType.MUSIC,
                     title = realSongTitle.ifBlank { rawTitle },
-                    subtitle = artist,
+                    subtitle = currentArtist,
                     appName = appLabel,
                     lyricLine = lastLyricLine,
                     lyricDurationMs = estimatedLyricDurMs,
+                    lrcKey = lrcKey,
+                    isLiveBtLyric = isLiveBtLyric,
                     packageName = controller.packageName,
                     coverBitmap = art,
                     appIconBitmap = appIcon,
@@ -278,12 +326,9 @@ class IslandNotificationListener : NotificationListenerService() {
 
         if (isMedia || isMusicPkg) {
             val ticker = notification.tickerText?.toString()?.trim()
-            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
-            val lyricCandidate = when {
-                !isJunkLyric(ticker) -> ticker
-                !isJunkLyric(text) -> text
-                else -> null
-            }
+            // 仅当 tickerText 不是歌名/歌手/专辑的回显时才作为歌词候选；
+            // 绝不再拿 EXTRA_TEXT（很多播放器会填专辑名如 folklore (deluxe version)）冒充歌词！
+            val lyricCandidate = if (!isJunkLyric(ticker) && !isMetadataEcho(ticker!!)) ticker else null
             pushCurrentMedia(overrideLyric = lyricCandidate)
             return
         }
