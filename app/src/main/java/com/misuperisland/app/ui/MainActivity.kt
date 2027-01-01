@@ -69,10 +69,10 @@ class MainActivity : AppCompatActivity() {
                     positionMs = 105_000L,
                     durationMs = 236_000L,
                     palette = IslandPalette(
-                        baseColor = Color.parseColor("#1D1917"),
-                        spotlightGlow = Color.parseColor("#C78926"),
-                        ambientWash = Color.parseColor("#4D2314"),
-                        accentColor = Color.parseColor("#F4CE86"),
+                        baseColor = Color.parseColor("#1E110B"),
+                        spotlightGlow = Color.parseColor("#EB931E"),
+                        ambientWash = Color.parseColor("#4D2410"),
+                        accentColor = Color.parseColor("#FFD27D"),
                         isMonochrome = false
                     )
                 )
@@ -124,10 +124,10 @@ class MainActivity : AppCompatActivity() {
                     positionMs = 105_000L,
                     durationMs = 236_000L,
                     palette = IslandPalette(
-                        baseColor = Color.parseColor("#1D1917"),
-                        spotlightGlow = Color.parseColor("#C78926"),
-                        ambientWash = Color.parseColor("#4D2314"),
-                        accentColor = Color.parseColor("#F4CE86"),
+                        baseColor = Color.parseColor("#1E110B"),
+                        spotlightGlow = Color.parseColor("#EB931E"),
+                        ambientWash = Color.parseColor("#4D2410"),
+                        accentColor = Color.parseColor("#FFD27D"),
                         isMonochrome = false
                     )
                 )
@@ -141,6 +141,76 @@ class MainActivity : AppCompatActivity() {
                     badgeText = "计时",
                     ringProgress = 0.68f,
                     palette = SystemThemes.timerAmber()
+                )
+            )
+        }
+
+        // 官方打车行程预览（距上车点 3.2公里 | 8分钟）
+        binding.btnPreviewRide.setOnClickListener {
+            IslandEventBus.triggerPreview(
+                IslandState(
+                    slotKey = "notif",
+                    type = IslandType.NOTIFICATION,
+                    title = "距上车点 3.2公里 | 8分钟",
+                    subtitle = "京AXM2025 · 黑色SUV",
+                    badgeText = "行程",
+                    supportsFreeform = true,
+                    palette = SystemThemes.rideHailingAmber()
+                )
+            )
+        }
+
+        // 官方航班值机预览（16:00 → 18:55）
+        binding.btnPreviewFlight.setOnClickListener {
+            IslandEventBus.triggerPreview(
+                IslandState(
+                    slotKey = "notif",
+                    type = IslandType.NOTIFICATION,
+                    title = "16:00 → 18:55  CA4186",
+                    subtitle = "北京首都T3 · 登机口 A24",
+                    badgeText = "航旅",
+                    supportsFreeform = true,
+                    palette = SystemThemes.flightEmerald()
+                )
+            )
+        }
+
+        // 官方冷光蓝色音乐预览（复刻 Night / Bella Lee）
+        binding.btnPreviewBlueMusic.setOnClickListener {
+            IslandEventBus.triggerPreview(
+                IslandState(
+                    type = IslandType.MUSIC,
+                    title = "Night",
+                    subtitle = "Bella Lee",
+                    lyricLine = "In the quiet indigo glow",
+                    supportsFreeform = true,
+                    isPlaying = true,
+                    positionMs = 105_000L,
+                    durationMs = 236_000L,
+                    palette = IslandPalette(
+                        baseColor = Color.parseColor("#1D2030"),
+                        spotlightGlow = Color.parseColor("#5468FF"),
+                        ambientWash = Color.parseColor("#2A335C"),
+                        accentColor = Color.parseColor("#98A8FF"),
+                        isMonochrome = false
+                    )
+                )
+            )
+        }
+
+        // 官方录音波形预览
+        binding.btnPreviewRecord.setOnClickListener {
+            IslandEventBus.triggerPreview(
+                IslandState(
+                    slotKey = "recorder",
+                    type = IslandType.RECORDER,
+                    title = "00:42",
+                    subtitle = "正在录音",
+                    badgeText = "录音",
+                    isPlaying = true,
+                    ringProgress = 0.72f,
+                    supportsFreeform = false,
+                    palette = SystemThemes.recorderCrimson()
                 )
             )
         }
