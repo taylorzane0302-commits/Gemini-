@@ -22,10 +22,12 @@ data class IslandConfig(
     val enableCharging: Boolean = true,
     val enableNotification: Boolean = true,
     val enablePullDownFreeform: Boolean = true,
-    val enableThemeGradient: Boolean = true
+    val enableThemeGradient: Boolean = true,
+    val enableCrossWindowBlur: Boolean = false,
+    val enableAutoAvoidStatusBar: Boolean = true
 ) {
     companion object {
-        private const val PREF_NAME = "mi_super_island_prefs_v9"
+        private const val PREF_NAME = "mi_super_island_prefs_v11_1"
 
         fun load(context: Context): IslandConfig {
             val sp: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -45,7 +47,9 @@ data class IslandConfig(
                 enableCharging = sp.getBoolean("enable_charging", true),
                 enableNotification = sp.getBoolean("enable_notif", true),
                 enablePullDownFreeform = sp.getBoolean("enable_freeform", true),
-                enableThemeGradient = sp.getBoolean("enable_gradient", true)
+                enableThemeGradient = sp.getBoolean("enable_gradient", true),
+                enableCrossWindowBlur = sp.getBoolean("enable_blur", false),
+                enableAutoAvoidStatusBar = sp.getBoolean("enable_auto_avoid", true)
             )
         }
 
@@ -67,6 +71,8 @@ data class IslandConfig(
                 putBoolean("enable_notif", cfg.enableNotification)
                 putBoolean("enable_freeform", cfg.enablePullDownFreeform)
                 putBoolean("enable_gradient", cfg.enableThemeGradient)
+                putBoolean("enable_blur", cfg.enableCrossWindowBlur)
+                putBoolean("enable_auto_avoid", cfg.enableAutoAvoidStatusBar)
                 apply()
             }
         }
