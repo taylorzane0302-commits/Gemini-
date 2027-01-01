@@ -323,11 +323,18 @@ class SuperIslandView(
 
         secondaryMiniImg.apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-            applyRoundedOutline(this, 11f)
+            setPadding(0, 0, 0, 0)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, outline: Outline) {
+                    outline.setOval(0, 0, v.width, v.height)
+                }
+            }
+            clipToOutline = true
             visibility = View.GONE
         }
-        collapsedRow.addView(secondaryMiniImg, LinearLayout.LayoutParams(dp(22), dp(22)))
+        collapsedRow.addView(secondaryMiniImg, LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+            marginEnd = dp(3)
+        })
     }
 
     private fun buildExpandedMusicUi() {
@@ -539,21 +546,25 @@ class SuperIslandView(
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             toggleExpanded()
         }
-        expandedSystemRoot.addView(sysRingBtn, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
-            marginEnd = dp(10)
+        expandedSystemRoot.addView(sysRingBtn, LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+            marginEnd = dp(8)
         })
 
         sysCloseBtn.apply {
             setImageResource(R.drawable.ic_close_rounded)
-            setBackgroundResource(R.drawable.bg_circle_button)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(46, 255, 255, 255))
+            }
             scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             setOnClickListener {
                 bounceClick(it)
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onDismissRequested(currentState)
             }
         }
-        expandedSystemRoot.addView(sysCloseBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
+        expandedSystemRoot.addView(sysCloseBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
     }
 
     private fun updateLyricStyle() {
@@ -577,7 +588,7 @@ class SuperIslandView(
             val lyricText = if (line.isNotEmpty() && line != currentState.subtitle) {
                 line
             } else {
-                "请在音乐软件中开启「状态栏歌词」 · ${currentState.title}"
+                "等待蓝牙/状态栏歌词 · ${currentState.title}"
             }
             musicLyricScroll.setLyric(lyricText, currentState.lyricDurationMs)
             musicArtist.text = "${currentState.title} · ${currentState.subtitle}".trimEnd(' ', '·')
@@ -593,32 +604,78 @@ class SuperIslandView(
     fun applyConfig(newConfig: IslandConfig) {
         config = newConfig
         val (tw, th, tr) = targetMetrics(isExpanded)
+        widthSpring.cancel()
+        heightSpring.cancel()
+        radiusSpring.cancel()
+        activeSpringCount = 0
         animWidthPx = tw
         animHeightPx = th
-        animRadiusPx = tr
-        syncContentWrapSize()
+        animRadiusPx = tr.coerceAtMost(th / 2f)
         onWindowBoundsNeeded(tw.toInt(), th.toInt())
+        syncContentWrapSize()
         invalidate()
+    }
+
+    /**
+     * 智能计算状态栏中央「不遮挡时间与信号图标」的安全宽度：
+     * - 综合当前屏幕方向（竖屏/横屏）、系统网络/VPN/充电图标拥挤度估算，
+     *   避免在无 Root 修改 SystemUI 的前提下盖住时间、VPN、Wi-Fi、信号或电量。
+     */
+    private fun computeSafeCollapsedWidthPx(hasSplit: Boolean): Float {
+        val dm = resources.displayMetrics
+        val screenWdp = dm.widthPixels / dm.density
+        val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+        // 检测 VPN 是否开启（会让右侧状态栏图标更拥挤）
+        var hasVpn = false
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            hasVpn = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+        } catch (_: Throwable) {}
+
+        // 竖屏小米 10S (392dp)：左挖孔+时钟约 98dp，右信号+Wi-Fi+电量约 126dp（开 VPN 再加 24dp）
+        val leftReservedDp = if (isLandscape) 86f else 100f
+        val rightReservedDp = when {
+            isLandscape -> 118f
+            hasVpn -> 150f
+            else -> 126f
+        }
+        val safeCorridorDp = (screenWdp - leftReservedDp - rightReservedDp).coerceAtLeast(if (hasSplit) 128f else 96f)
+        val userWantedDp = (config.collapsedWidthDp + if (hasSplit) 38 else 0).toFloat()
+        val finalDp = userWantedDp.coerceAtMost(safeCorridorDp)
+        return dpF(finalDp)
     }
 
     private fun targetMetrics(expand: Boolean): Triple<Float, Float, Float> {
         val hasSplit = !expand && secondaryState != null && currentState.type != IslandType.IDLE
+        val screenMaxW = (resources.displayMetrics.widthPixels - dp(20)).toFloat()
         return when {
             currentState.type == IslandType.CHARGING -> {
-                val baseW = if (hasSplit) 206 else 186
-                val h = dp(36).toFloat()
-                Triple(dp(baseW).toFloat(), h, h / 2f)
+                val baseW = if (hasSplit) 216 else 182
+                val h = dp(config.collapsedHeightDp.coerceIn(28, 44)).toFloat()
+                Triple(dp(baseW).toFloat().coerceAtMost(screenMaxW), h, h / 2f)
             }
             expand && currentState.type == IslandType.MUSIC -> {
-                Triple(dp(config.expandedWidthDp).toFloat(), dp(config.expandedHeightDp).toFloat(), dp(config.cornerRadiusDp).toFloat())
+                val h = dp(config.expandedHeightDp).toFloat()
+                val r = dp(config.cornerRadiusDp).toFloat().coerceAtMost(h / 2f)
+                Triple(dp(config.expandedWidthDp).toFloat().coerceAtMost(screenMaxW), h, r)
             }
             expand -> {
-                Triple(dp(config.expandedWidthDp).toFloat(), dp(84).toFloat(), dp(36).toFloat())
+                val h = dp(86).toFloat()
+                Triple(dp(config.expandedWidthDp).toFloat().coerceAtMost(screenMaxW), h, dp(36).toFloat().coerceAtMost(h / 2f))
             }
             else -> {
-                val baseW = if (hasSplit) (config.collapsedWidthDp + 22).coerceAtMost(156) else config.collapsedWidthDp.coerceAtMost(140)
                 val h = dp(config.collapsedHeightDp).toFloat()
-                Triple(dp(baseW).toFloat(), h, h / 2f)
+                val w = if (config.enableAutoAvoidStatusBar) {
+                    computeSafeCollapsedWidthPx(hasSplit)
+                } else {
+                    val extraSplit = if (hasSplit) 40 else 0
+                    dp(config.collapsedWidthDp + extraSplit).toFloat().coerceAtMost(screenMaxW)
+                }
+                // 当宽度被智能压缩得较窄时，自动隐藏多余右侧波形以免挤掉歌名
+                collapsedBars.visibility = if (currentState.type == IslandType.MUSIC && w < dp(122)) View.GONE else if (currentState.type == IslandType.MUSIC || currentState.type == IslandType.RECORDER) View.VISIBLE else View.GONE
+                Triple(w, h, h / 2f)
             }
         }
     }
@@ -631,12 +688,8 @@ class SuperIslandView(
         } else {
             val bmp = sec.coverBitmap ?: sec.appIconBitmap
             setRoundedBitmap(secondaryMiniImg, bmp, R.drawable.ic_island_logo)
-            secondaryMiniImg.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(sec.palette.baseColor)
-                setStroke(dp(1.2f.toInt().coerceAtLeast(1)), sec.palette.accentColor)
-            }
-            splitDivider.visibility = View.VISIBLE
+            secondaryMiniImg.background = null
+            splitDivider.visibility = View.INVISIBLE
             secondaryMiniImg.visibility = View.VISIBLE
         }
         if (!isExpanded && currentState.type != IslandType.IDLE) {
@@ -693,7 +746,9 @@ class SuperIslandView(
                 val msgImg = state.coverBitmap ?: state.appIconBitmap
                 setRoundedBitmap(collapsedLeftIcon, msgImg, R.drawable.ic_island_logo)
                 setRoundedBitmap(sysAvatarImg, msgImg, R.drawable.ic_island_logo)
-                if (state.appIconBitmap != null && !state.appIconBitmap.isRecycled) {
+                val hasDistinctSenderAvatar = state.coverBitmap != null && state.appIconBitmap != null &&
+                    !state.appIconBitmap.isRecycled && !state.coverBitmap.sameAs(state.appIconBitmap)
+                if (hasDistinctSenderAvatar) {
                     sysAppBadge.setImageBitmap(state.appIconBitmap)
                     sysAppBadge.visibility = View.VISIBLE
                 } else {
@@ -916,61 +971,90 @@ class SuperIslandView(
         val right = left + cw
         val bottom = top + ch
 
-        capsuleRect.set(left, top, right, bottom)
+        val hasDetachedSub = !isExpanded && secondaryState != null && currentState.type != IslandType.IDLE
+        val gapPx = dpF(6f)
+        val subSize = ch
+        val mainRight = if (hasDetachedSub) (right - subSize - gapPx).coerceAtLeast(left + ch) else right
+        val mainW = mainRight - left
+        val effectiveR = animRadiusPx.coerceAtMost(ch / 2f)
+
+        capsuleRect.set(left, top, mainRight, bottom)
         clipPath.reset()
-        clipPath.addRoundRect(capsuleRect, animRadiusPx, animRadiusPx, Path.Direction.CW)
+        SquirclePath.addSquircle(clipPath, capsuleRect, effectiveR, smoothing = 0.62f)
+
+        // 如果有副岛，在右侧独立裁切出「完全断开」的第二颗圆形超级岛！
+        if (hasDetachedSub) {
+            val subLeft = mainRight + gapPx
+            clipPath.addRoundRect(RectF(subLeft, top, right, bottom), ch / 2f, ch / 2f, Path.Direction.CW)
+        }
 
         canvas.save()
         canvas.clipPath(clipPath)
 
-        // ① 100% 不透明深色陶瓷基底（绝无廉价透底）
+        // ① 100% 不透明同色相通透基底（告别死黑硬边角）
         bgPaint.shader = null
-        bgPaint.color = ColorUtils.setAlphaComponent(curBaseColor, 255)
+        val baseAlpha = if (isExpanded && config.enableCrossWindowBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) 222 else 255
+        bgPaint.color = ColorUtils.setAlphaComponent(curBaseColor, baseAlpha)
         canvas.drawRect(capsuleRect, bgPaint)
 
-        // ② 底部主题色「手电筒往上打光」径向光晕
+        // ② 居中对称、宽幅通透的「小米官方原生向上弥散渐变」（不再偏左下角！）
         if (currentState.type != IslandType.CHARGING && currentState.type != IslandType.IDLE && config.enableThemeGradient) {
-            val g = config.glowIntensity.coerceIn(0.18f, 1.0f)
-            val ambR = max(cw * 0.56f, ch * 0.9f)
-            ambientPaint.shader = RadialGradient(
-                left + dpF(34f), top + dpF(26f), ambR,
+            val g = config.glowIntensity.coerceIn(0.22f, 1.0f)
+
+            // 全宽竖向通透底层过渡（顶部深柔同色 → 底部饱满主题色）
+            ambientPaint.shader = LinearGradient(
+                left, top, left, bottom,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(curAmbientColor, (220 * g).toInt()),
-                    ColorUtils.setAlphaComponent(curAmbientColor, (55 * g).toInt()),
-                    Color.TRANSPARENT
+                    ColorUtils.blendARGB(curBaseColor, curAmbientColor, 0.35f * g),
+                    ColorUtils.blendARGB(curBaseColor, curAmbientColor, 0.65f * g),
+                    ColorUtils.blendARGB(curBaseColor, curSpotColor, 0.85f * g)
                 ),
-                floatArrayOf(0f, 0.55f, 1f),
+                floatArrayOf(0f, 0.58f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRect(capsuleRect, ambientPaint)
 
-            val spotCx = left + cw * 0.44f
-            val spotCy = if (isExpanded) top + ch * 1.12f else top + ch * 1.38f
-            val spotR = if (isExpanded) max(cw * 0.66f, ch * 1.48f) else max(cw * 0.68f, ch * 2.25f)
+            // 严格正中底部的宽幅柔和光晕（像官方超级岛通透上打光）
+            val spotCx = left + mainW * 0.50f
+            val spotCy = top + ch * 1.08f
+            val spotR = max(mainW * 0.78f, ch * 1.42f)
             spotPaint.shader = RadialGradient(
                 spotCx, spotCy, spotR,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(curSpotColor, (245 * g).toInt()),
-                    ColorUtils.setAlphaComponent(curSpotColor, (150 * g).toInt()),
-                    ColorUtils.setAlphaComponent(curSpotColor, (36 * g).toInt()),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.36f, 0.72f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(capsuleRect, spotPaint)
-        } else if (currentState.type == IslandType.CHARGING) {
-            spotPaint.shader = RadialGradient(
-                right - dpF(24f), top + ch / 2f, ch * 1.30f,
-                intArrayOf(
-                    Color.argb(158, 72, 245, 148),
-                    Color.argb(54, 36, 165, 110),
+                    ColorUtils.setAlphaComponent(curSpotColor, (220 * g).toInt()),
+                    ColorUtils.setAlphaComponent(curSpotColor, (118 * g).toInt()),
                     Color.TRANSPARENT
                 ),
                 floatArrayOf(0f, 0.52f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRect(capsuleRect, spotPaint)
+        } else if (currentState.type == IslandType.CHARGING) {
+            spotPaint.shader = RadialGradient(
+                mainRight - dpF(22f), top + ch / 2f, ch * 1.35f,
+                intArrayOf(
+                    Color.argb(170, 72, 245, 148),
+                    Color.argb(56, 36, 165, 110),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(capsuleRect, spotPaint)
+        }
+
+        // 右侧独立断开的副岛底色（独立主题色，中间保留 6dp 透明断开缝隙！）
+        if (hasDetachedSub) {
+            val sec = secondaryState!!
+            val subLeft = mainRight + gapPx
+            bgPaint.shader = LinearGradient(
+                subLeft, top, subLeft, bottom,
+                ColorUtils.blendARGB(sec.palette.baseColor, sec.palette.ambientWash, 0.45f),
+                ColorUtils.blendARGB(sec.palette.baseColor, sec.palette.spotlightGlow, 0.78f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(subLeft, top, right, bottom, bgPaint)
+            bgPaint.shader = null
         }
 
         // ③ 纯净原生哑光面（已移除多余高光反光层，还原小米官方超级岛质感）
