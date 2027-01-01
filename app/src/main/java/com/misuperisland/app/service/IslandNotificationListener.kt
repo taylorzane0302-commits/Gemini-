@@ -55,6 +55,7 @@ class IslandNotificationListener : NotificationListenerService() {
     private var estimatedLyricDurMs: Long = 3600L
     private var isLiveBtLyric: Boolean = false
     private var lastFetchedLrcKey: String = ""
+    private var musicLikeIntent: PendingIntent? = null
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
@@ -84,6 +85,7 @@ class IslandNotificationListener : NotificationListenerService() {
         lastLyricTimeMs = 0L
         isLiveBtLyric = false
         lastFetchedLrcKey = ""
+        musicLikeIntent = null
         IslandEventBus.updateSyncedLyrics("", emptyList())
     }
 
@@ -176,6 +178,31 @@ class IslandNotificationListener : NotificationListenerService() {
                     MediaCommand.PREVIOUS -> c.transportControls.skipToPrevious()
                     MediaCommand.OPEN_APP -> {
                         try { c.sessionActivity?.send() } catch (_: Throwable) {}
+                    }
+                    MediaCommand.LIKE -> {
+                        var dispatched = false
+                        musicLikeIntent?.let { pi ->
+                            try {
+                                pi.send()
+                                dispatched = true
+                            } catch (_: Throwable) {}
+                        }
+                        if (!dispatched) {
+                            val customLike = c.playbackState?.customActions?.firstOrNull { act ->
+                                val key = act.action.orEmpty()
+                                val label = act.name?.toString().orEmpty()
+                                key.contains("LIKE", ignoreCase = true) ||
+                                    key.contains("FAVORITE", ignoreCase = true) ||
+                                    label.contains("喜欢") ||
+                                    label.contains("收藏") ||
+                                    label.contains("红心")
+                            }
+                            if (customLike != null) {
+                                try {
+                                    c.transportControls.sendCustomAction(customLike, null)
+                                } catch (_: Throwable) {}
+                            }
+                        }
                     }
                     MediaCommand.OPEN_OUTPUT_SWITCHER -> Unit
                 }
@@ -277,7 +304,9 @@ class IslandNotificationListener : NotificationListenerService() {
                     isPlaying = isPlaying,
                     positionMs = pos,
                     durationMs = duration,
-                    contentIntent = controller.sessionActivity
+                    contentIntent = controller.sessionActivity,
+                    likeIntent = musicLikeIntent,
+                    supportsFreeform = true
                 )
             )
         }
@@ -329,6 +358,12 @@ class IslandNotificationListener : NotificationListenerService() {
             extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
 
         if (isMedia || isMusicPkg) {
+            notification.actions?.firstOrNull { act ->
+                val t = act.title?.toString().orEmpty()
+                t.contains("喜欢") || t.contains("收藏") || t.contains("红心")
+            }?.actionIntent?.let { pi ->
+                musicLikeIntent = pi
+            }
             val ticker = notification.tickerText?.toString()?.trim()
             // 仅当 tickerText 不是歌名/歌手/专辑的回显时才作为歌词候选；
             // 绝不再拿 EXTRA_TEXT（很多播放器会填专辑名如 folklore (deluxe version)）冒充歌词！
@@ -343,7 +378,8 @@ class IslandNotificationListener : NotificationListenerService() {
         val isRecorder = pkgLower.contains("soundrecorder") || pkgLower.contains("recorder")
 
         if (!cfg.enableNotification && !isCall && !isTimer && !isRecorder) return
-        if (!isCall && !isTimer && !isRecorder && sbn.isOngoing) return
+        val isOngoingFlag = sbn.isOngoing || ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+        if (!isCall && !isTimer && !isRecorder && isOngoingFlag) return
 
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
@@ -379,16 +415,16 @@ class IslandNotificationListener : NotificationListenerService() {
             notification.actions?.forEach { act ->
                 val label = act.title?.toString().orEmpty()
                 when {
-                    label.contains("稍后") || label.contains("贪睡") || label.contains("暂停") -> {
-                        snoozePi = act.actionIntent
-                    }
-                    label.contains("关闭") || label.contains("停止") || label.contains("忽略") -> {
-                        dismissPi = act.actionIntent
-                    }
+                    label.contains("稍后") || label.contains("贪睡") || label.contains("暂停") -> snoozePi = act.actionIntent
+                    label.contains("关闭") || label.contains("停止") || label.contains("忽略") || label.contains("取消") -> dismissPi = act.actionIntent
                 }
             }
-            val isAlarmRinging = isTimer && (title.contains("响铃") || text.contains("响铃") || notification.category == Notification.CATEGORY_ALARM)
-            val supportsFreeform = type == IslandType.NOTIFICATION || type == IslandType.MUSIC
+            val isAlarmRinging = isTimer && (
+                notification.category == Notification.CATEGORY_ALARM ||
+                    title.contains("响铃") || text.contains("响铃") ||
+                    title.contains("闹钟") || text.contains("闹钟")
+                )
+            val supportsFreeform = (type == IslandType.NOTIFICATION)
 
             IslandEventBus.updateState(
                 IslandState(
@@ -397,20 +433,21 @@ class IslandNotificationListener : NotificationListenerService() {
                     title = title,
                     subtitle = text,
                     appName = appLabel,
-                    badgeText = when (type) {
-                        IslandType.CALL_OR_SYSTEM -> "1"
-                        IslandType.TIMER -> if (isAlarmRinging) "响铃" else "计时"
-                        IslandType.RECORDER -> "录音"
+                    badgeText = when {
+                        type == IslandType.CALL_OR_SYSTEM -> "1"
+                        isAlarmRinging -> "响铃"
+                        type == IslandType.TIMER -> "计时"
+                        type == IslandType.RECORDER -> "录音"
                         else -> appLabel.take(4)
                     },
                     packageName = sbn.packageName,
                     coverBitmap = messageImage ?: appIcon,
                     appIconBitmap = appIcon,
                     palette = curatedPalette,
-                    isPlaying = isRecorder || isAlarmRinging,
+                    isPlaying = isRecorder,
                     ringProgress = when {
                         isAlarmRinging -> 1.0f
-                        type == IslandType.CALL_OR_SYSTEM -> 0.72f
+                        type == IslandType.CALL_OR_SYSTEM -> 1.0f
                         type == IslandType.TIMER -> 0.65f
                         else -> 0f
                     },
