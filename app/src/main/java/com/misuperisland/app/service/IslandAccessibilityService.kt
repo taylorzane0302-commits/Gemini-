@@ -224,11 +224,29 @@ class IslandAccessibilityService : AccessibilityService() {
             context = this,
             onWindowBoundsNeeded = { w, h ->
                 val lp = layoutParams ?: return@SuperIslandView
-                if (lp.width != w || lp.height != h) {
-                    lp.width = w
-                    lp.height = h
-                    safeUpdateLayout()
+                val expandedNow = islandView?.isExpanded == true
+                val targetGravity = if (expandedNow) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.TOP or Gravity.START
+                val targetX = if (expandedNow) dp(config.offsetXDp) else dp(48) // 适配小米10S左上角挖孔
+                val needsBlur = expandedNow && config.enableLocalBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                var changed = lp.width != w || lp.height != h || lp.gravity != targetGravity || lp.x != targetX
+                lp.width = w
+                lp.height = h
+                lp.gravity = targetGravity
+                lp.x = targetX
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val newFlags = if (needsBlur) {
+                        lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                    } else {
+                        lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                    }
+                    val newRadius = if (needsBlur) dp(24) else 0
+                    if (lp.flags != newFlags || lp.blurBehindRadius != newRadius) {
+                        lp.flags = newFlags
+                        lp.blurBehindRadius = newRadius
+                        changed = true
+                    }
                 }
+                if (changed) safeUpdateLayout()
             },
             onPullDownFreeform = { state ->
                 islandView?.setExpanded(false)
@@ -279,8 +297,8 @@ class IslandAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = dp(config.offsetXDp)
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(48)
             y = dp(config.topMarginDp)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
