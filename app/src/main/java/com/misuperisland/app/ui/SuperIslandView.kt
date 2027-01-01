@@ -549,7 +549,13 @@ class SuperIslandView(
         sysRingBtn.setOnClickListener {
             bounceClick(it)
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            toggleExpanded()
+            val snooze = currentState.snoozeIntent
+            if (snooze != null) {
+                try { snooze.send() } catch (_: Throwable) {}
+                onDismissRequested(currentState)
+            } else {
+                toggleExpanded()
+            }
         }
         expandedSystemRoot.addView(sysRingBtn, LinearLayout.LayoutParams(dp(34), dp(34)).apply {
             marginEnd = dp(8)
@@ -566,6 +572,10 @@ class SuperIslandView(
             setOnClickListener {
                 bounceClick(it)
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                val pi = currentState.dismissIntent ?: currentState.snoozeIntent
+                if (pi != null) {
+                    try { pi.send() } catch (_: Throwable) {}
+                }
                 onDismissRequested(currentState)
             }
         }
@@ -690,7 +700,7 @@ class SuperIslandView(
             }
             expand && currentState.type == IslandType.MUSIC -> {
                 val h = dp(config.expandedHeightDp).toFloat()
-                val r = dp(config.cornerRadiusDp).toFloat().coerceAtMost(h / 2f)
+                val r = dp(config.cornerRadiusDp).toFloat().coerceAtMost(dpF(28f)).coerceAtMost(h / 2f)
                 Triple(dp(config.expandedWidthDp).toFloat().coerceAtMost(screenMaxW), h, r)
             }
             expand -> {
@@ -1032,7 +1042,8 @@ class SuperIslandView(
 
         // ① 100% 不透明同色相通透基底（告别死黑硬边角）
         bgPaint.shader = null
-        bgPaint.color = ColorUtils.setAlphaComponent(curBaseColor, 255)
+        val cardAlpha = if (isExpanded && config.enableLocalBlur) 202 else 255
+        bgPaint.color = ColorUtils.setAlphaComponent(curBaseColor, cardAlpha)
         canvas.drawRect(capsuleRect, bgPaint)
 
         // ② 居中对称、宽幅通透的「小米官方原生向上弥散渐变」（不再偏左下角！）
@@ -1116,7 +1127,7 @@ class SuperIslandView(
         // ⑤ 无边框纯净圆角边缘（还原小米官方原生超级岛）
 
         // ⑥ 展开态底部「随主题色变化的下拉横条」（复刻图 1，下拉展开小窗！）
-        if (isExpanded && currentState.type != IslandType.CHARGING) {
+        if (isExpanded && (currentState.supportsFreeform || currentState.type == IslandType.MUSIC || currentState.type == IslandType.NOTIFICATION)) {
             val barW = dpF(56f)
             val barH = dpF(4f)
             val bx = left + (cw - barW) / 2f
