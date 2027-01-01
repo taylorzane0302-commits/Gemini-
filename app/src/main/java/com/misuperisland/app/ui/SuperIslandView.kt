@@ -133,6 +133,11 @@ class SuperIslandView(
         onUserInteracted(isExpanded)
     }
     private var showLyrics = false
+    private var lastBoundLrcKey: String = ""
+    private var syncedLrcLine: String = ""
+    private var syncedLrcDurMs: Long = 3600L
+    private var measuredSafeWidthPx: Float? = null
+    private var isLiveAvoidMeasured: Boolean = false
     private var isLikedLocal = false
     private var optimisticPlaying = false
 
@@ -580,17 +585,43 @@ class SuperIslandView(
         }
     }
 
+    fun updateSyncedLyric(line: String, durationMs: Long) {
+        val clean = line.trim()
+        if (clean == syncedLrcLine && showLyrics) return
+        syncedLrcLine = clean
+        syncedLrcDurMs = durationMs.coerceIn(1400L, 12000L)
+        if (showLyrics && currentState.type == IslandType.MUSIC) {
+            refreshMusicText()
+        }
+    }
+
+    fun updateMeasuredSafeWidth(safeWidthPx: Float, isLive: Boolean) {
+        val prev = measuredSafeWidthPx
+        measuredSafeWidthPx = safeWidthPx
+        isLiveAvoidMeasured = isLive
+        if (!isExpanded && config.enableAutoAvoidStatusBar && currentState.type != IslandType.IDLE) {
+            if (prev == null || abs(prev - safeWidthPx) > dpF(3f)) {
+                val (tw, th, tr) = targetMetrics(false)
+                onWindowBoundsNeeded(tw.toInt(), th.toInt())
+                animateCapsuleTo(tw, th, tr, 360f, 0.84f)
+            }
+        }
+    }
+
     private fun refreshMusicText() {
         if (showLyrics) {
             musicTitle.visibility = View.GONE
             musicLyricScroll.visibility = View.VISIBLE
-            val line = currentState.lyricLine.trim()
-            val lyricText = if (line.isNotEmpty() && line != currentState.subtitle) {
-                line
-            } else {
-                "等待蓝牙/状态栏歌词 · ${currentState.title}"
+            val btLine = currentState.lyricLine.trim()
+            val hasBt = currentState.isLiveBtLyric && btLine.isNotEmpty() && btLine != currentState.subtitle && btLine != currentState.title
+            val hasSynced = syncedLrcLine.isNotEmpty() && syncedLrcLine != currentState.subtitle && syncedLrcLine != currentState.title
+            val (lyricText, durMs) = when {
+                hasBt -> btLine to currentState.lyricDurationMs
+                hasSynced -> syncedLrcLine to syncedLrcDurMs
+                btLine.isNotEmpty() && btLine != currentState.subtitle && btLine != currentState.title -> btLine to currentState.lyricDurationMs
+                else -> "暂无歌词 · ${currentState.title}" to 4000L
             }
-            musicLyricScroll.setLyric(lyricText, currentState.lyricDurationMs)
+            musicLyricScroll.setLyric(lyricText, durMs)
             musicArtist.text = "${currentState.title} · ${currentState.subtitle}".trimEnd(' ', '·')
         } else {
             musicLyricScroll.stop()
@@ -634,17 +665,18 @@ class SuperIslandView(
             hasVpn = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
         } catch (_: Throwable) {}
 
-        // 竖屏小米 10S (392dp)：左挖孔+时钟约 98dp，右信号+Wi-Fi+电量约 126dp（开 VPN 再加 24dp）
-        val leftReservedDp = if (isLandscape) 86f else 100f
-        val rightReservedDp = when {
-            isLandscape -> 118f
-            hasVpn -> 150f
-            else -> 126f
+        // 优先使用 StatusBarBoundsDetector 实时扫描 SystemUI 状态栏图标获得的真实可用宽度（已排除 VPN！）
+        val measured = measuredSafeWidthPx
+        val safeCorridorPx = if (measured != null && isLiveAvoidMeasured) {
+            measured
+        } else {
+            // 仅当系统尚未暴露状态栏节点（如锁屏/全屏瞬时）时使用保守安全值
+            val leftReservedDp = if (isLandscape) 86f else 96f
+            val rightReservedDp = if (isLandscape) 110f else 108f
+            dpF((screenWdp - leftReservedDp - rightReservedDp).coerceAtLeast(if (hasSplit) 128f else 96f))
         }
-        val safeCorridorDp = (screenWdp - leftReservedDp - rightReservedDp).coerceAtLeast(if (hasSplit) 128f else 96f)
-        val userWantedDp = (config.collapsedWidthDp + if (hasSplit) 38 else 0).toFloat()
-        val finalDp = userWantedDp.coerceAtMost(safeCorridorDp)
-        return dpF(finalDp)
+        val userWantedPx = dpF((config.collapsedWidthDp + if (hasSplit) 38 else 0).toFloat())
+        return userWantedPx.coerceAtMost(safeCorridorPx)
     }
 
     private fun targetMetrics(expand: Boolean): Triple<Float, Float, Float> {
@@ -663,7 +695,7 @@ class SuperIslandView(
             }
             expand -> {
                 val h = dp(86).toFloat()
-                Triple(dp(config.expandedWidthDp).toFloat().coerceAtMost(screenMaxW), h, dp(36).toFloat().coerceAtMost(h / 2f))
+                Triple(dp(config.expandedWidthDp).toFloat().coerceAtMost(screenMaxW), h, dp(26).toFloat().coerceAtMost(h / 2f))
             }
             else -> {
                 val h = dp(config.collapsedHeightDp).toFloat()
@@ -685,12 +717,15 @@ class SuperIslandView(
         if (sec == null || sec.type == IslandType.IDLE) {
             splitDivider.visibility = View.GONE
             secondaryMiniImg.visibility = View.GONE
+            collapsedRow.setPadding(dp(10), 0, dp(10), 0)
         } else {
+            val hDp = config.collapsedHeightDp
+            collapsedRow.setPadding(dp(10), 0, dp(hDp + 12), 0)
             val bmp = sec.coverBitmap ?: sec.appIconBitmap
             setRoundedBitmap(secondaryMiniImg, bmp, R.drawable.ic_island_logo)
             secondaryMiniImg.background = null
             splitDivider.visibility = View.INVISIBLE
-            secondaryMiniImg.visibility = View.VISIBLE
+            secondaryMiniImg.visibility = View.GONE
         }
         if (!isExpanded && currentState.type != IslandType.IDLE) {
             val (tw, th, tr) = targetMetrics(false)
@@ -710,6 +745,10 @@ class SuperIslandView(
                 collapsedChargeRight.visibility = View.GONE
                 collapsedBars.visibility = View.VISIBLE
                 collapsedBars.setPlaying(state.isPlaying)
+                if (state.lrcKey != lastBoundLrcKey) {
+                    lastBoundLrcKey = state.lrcKey
+                    syncedLrcLine = ""
+                }
                 collapsedTitle.text = state.title.ifBlank { "正在播放" }
 
                 setRoundedBitmap(collapsedLeftIcon, state.coverBitmap, R.drawable.ic_music_note)
@@ -980,7 +1019,7 @@ class SuperIslandView(
 
         capsuleRect.set(left, top, mainRight, bottom)
         clipPath.reset()
-        SquirclePath.addSquircle(clipPath, capsuleRect, effectiveR, smoothing = 0.62f)
+        clipPath.addRoundRect(capsuleRect, effectiveR, effectiveR, Path.Direction.CW)
 
         // 如果有副岛，在右侧独立裁切出「完全断开」的第二颗圆形超级岛！
         if (hasDetachedSub) {
@@ -993,8 +1032,7 @@ class SuperIslandView(
 
         // ① 100% 不透明同色相通透基底（告别死黑硬边角）
         bgPaint.shader = null
-        val baseAlpha = if (isExpanded && config.enableCrossWindowBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) 222 else 255
-        bgPaint.color = ColorUtils.setAlphaComponent(curBaseColor, baseAlpha)
+        bgPaint.color = ColorUtils.setAlphaComponent(curBaseColor, 255)
         canvas.drawRect(capsuleRect, bgPaint)
 
         // ② 居中对称、宽幅通透的「小米官方原生向上弥散渐变」（不再偏左下角！）
@@ -1043,7 +1081,7 @@ class SuperIslandView(
             canvas.drawRect(capsuleRect, spotPaint)
         }
 
-        // 右侧独立断开的副岛底色（独立主题色，中间保留 6dp 透明断开缝隙！）
+        // 右侧独立断开的副岛：独立主题色背景 + 正中心严格对齐的圆形图标！
         if (hasDetachedSub) {
             val sec = secondaryState!!
             val subLeft = mainRight + gapPx
@@ -1055,6 +1093,19 @@ class SuperIslandView(
             )
             canvas.drawRect(subLeft, top, right, bottom, bgPaint)
             bgPaint.shader = null
+
+            val secBmp = sec.coverBitmap ?: sec.appIconBitmap
+            if (secBmp != null && !secBmp.isRecycled) {
+                val iconSize = subSize * 0.68f
+                val cx = subLeft + subSize / 2f
+                val cy = top + subSize / 2f
+                val ir = iconSize / 2f
+                val iconPath = Path().apply { addCircle(cx, cy, ir, Path.Direction.CW) }
+                canvas.save()
+                canvas.clipPath(iconPath)
+                canvas.drawBitmap(secBmp, null, RectF(cx - ir, cy - ir, cx + ir, cy + ir), bgPaint)
+                canvas.restore()
+            }
         }
 
         // ③ 纯净原生哑光面（已移除多余高光反光层，还原小米官方超级岛质感）
