@@ -75,16 +75,17 @@ object ColorExtractor {
             } ?: return neutralSlatePalette(brightBias = avgLum)
 
             val hue = bestSwatch.hsl[0]
-            val refinedSat = bestSwatch.hsl[1].coerceIn(0.36f, 0.74f)
+            val rawSat = bestSwatch.hsl[1]
+            val glowSat = rawSat.coerceIn(0.62f, 0.92f)
 
-            // 通透同色相基底（彻底告别死黑硬边角！）
-            val baseColor = ColorUtils.HSLToColor(floatArrayOf(hue, (refinedSat * 0.42f).coerceAtMost(0.32f), 0.18f))
-            // 柔和居中向上弥散的明亮主题色
-            val spotlightGlow = ColorUtils.HSLToColor(floatArrayOf(hue, refinedSat, 0.50f))
-            // 两侧与左上角柔和同色氛围（无黑边割裂感）
-            val ambientWash = ColorUtils.HSLToColor(floatArrayOf((hue - 10f + 360f) % 360f, refinedSat * 0.68f, 0.30f))
-            // 音律条 / 下拉横条亮点色
-            val accentColor = ColorUtils.HSLToColor(floatArrayOf(hue, (refinedSat * 0.85f).coerceAtMost(0.76f), 0.76f))
+            // 严格复刻官方 Chill / Night：上半部深邃浓郁天鹅绒暗底（L=0.125），确保白字与封面对比度鲜明！
+            val baseColor = ColorUtils.HSLToColor(floatArrayOf(hue, (glowSat * 0.40f).coerceAtMost(0.34f), 0.125f))
+            // 底部正中向上打出的高饱和通透手电筒光束（L=0.56）
+            val spotlightGlow = ColorUtils.HSLToColor(floatArrayOf(hue, glowSat, 0.56f))
+            // 左下/底边次层冷暖过渡氛围
+            val ambientWash = ColorUtils.HSLToColor(floatArrayOf((hue - 14f + 360f) % 360f, glowSat * 0.62f, 0.24f))
+            // 音律条 / 进度高亮 / 下拉横条
+            val accentColor = ColorUtils.HSLToColor(floatArrayOf(hue, (glowSat * 0.88f).coerceAtMost(0.84f), 0.78f))
 
             IslandPalette(
                 baseColor = baseColor,
