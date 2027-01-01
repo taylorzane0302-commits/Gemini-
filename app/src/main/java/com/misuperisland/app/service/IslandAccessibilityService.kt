@@ -319,17 +319,19 @@ class IslandAccessibilityService : AccessibilityService() {
         when (state.type) {
             IslandType.MUSIC -> {
                 val trackKey = "${state.title}|${state.subtitle}"
-                if (isPreview || (state.isPlaying && trackKey != lastTrackKey)) {
-                    lastTrackKey = trackKey
+                lastTrackKey = trackKey
+                if (isPreview) {
                     mainHandler.postDelayed({
                         view.setExpanded(true)
                         mainHandler.post(progressTicker)
                         scheduleCollapseTimer()
                     }, 100L)
                 } else if (view.isExpanded && state.isPlaying) {
+                    // 已展开时切歌：保持展开态优雅原地交叉淡变，不收回不重弹！
                     mainHandler.post(progressTicker)
                     scheduleCollapseTimer()
                 } else if (!state.isPlaying) {
+                    // 收起且暂停时按空闲计时处理；切歌播放中保持收起不自动展开
                     scheduleHideIfNotEssential()
                 }
             }
