@@ -48,6 +48,7 @@ data class IslandState(
     val contentIntent: PendingIntent? = null,
     val snoozeIntent: PendingIntent? = null,
     val dismissIntent: PendingIntent? = null,
+    val likeIntent: PendingIntent? = null,
     val supportsFreeform: Boolean = false,
     val isAlarmRinging: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
