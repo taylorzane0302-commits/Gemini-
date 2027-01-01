@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.BatteryManager
 import android.os.Build
@@ -17,6 +18,8 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import com.misuperisland.app.core.FreeformLauncher
 import com.misuperisland.app.core.IslandEventBus
+import com.misuperisland.app.core.LrcFetcher
+import com.misuperisland.app.core.StatusBarBoundsDetector
 import com.misuperisland.app.model.IslandConfig
 import com.misuperisland.app.model.IslandState
 import com.misuperisland.app.model.IslandType
@@ -63,6 +66,22 @@ class IslandAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val statusBarScanRunnable = object : Runnable {
+        override fun run() {
+            val view = islandView
+            if (config.enableAutoAvoidStatusBar && view != null && view.visibility == View.VISIBLE && !view.isExpanded) {
+                triggerStatusBarScan(force = false)
+                mainHandler.postDelayed(this, 10_000L)
+            }
+        }
+    }
+
+    private fun triggerStatusBarScan(force: Boolean) {
+        if (!config.enableAutoAvoidStatusBar) return
+        val res = StatusBarBoundsDetector.detectIfDue(this, force = force) ?: return
+        islandView?.updateMeasuredSafeWidth(res.safeWidthPx, res.isLiveMeasured)
+    }
+
     private val progressTicker = object : Runnable {
         override fun run() {
             val view = islandView
@@ -71,6 +90,16 @@ class IslandAccessibilityService : AccessibilityService() {
                 val elapsed = (System.currentTimeMillis() - st.timestamp).coerceAtLeast(0L)
                 val curr = (st.positionMs + elapsed).coerceAtMost(st.durationMs)
                 view.updateProgressUi(curr, st.durationMs)
+                // 若当前没有蓝牙实时歌词，使用 LRCLIB 时间轴精准同步每一句 .lrc 歌词
+                if (!st.isLiveBtLyric) {
+                    val (lrcKey, cues) = IslandEventBus.syncedLyrics.value
+                    if (lrcKey == st.lrcKey && cues.isNotEmpty()) {
+                        val active = LrcFetcher.findActiveCue(cues, curr)
+                        if (active != null) {
+                            view.updateSyncedLyric(active.text, active.durationMs)
+                        }
+                    }
+                }
                 mainHandler.postDelayed(this, 500L)
             }
         }
@@ -174,6 +203,20 @@ class IslandAccessibilityService : AccessibilityService() {
                 handleStateUpdate(preview, isPreview = true)
             }
         }
+        serviceScope.launch {
+            IslandEventBus.syncedLyrics.collectLatest { (key, cues) ->
+                val st = IslandEventBus.state.value
+                val view = islandView ?: return@collectLatest
+                if (st.type == IslandType.MUSIC && !st.isLiveBtLyric && key == st.lrcKey && cues.isNotEmpty()) {
+                    val elapsed = (System.currentTimeMillis() - st.timestamp).coerceAtLeast(0L)
+                    val curr = (st.positionMs + elapsed).coerceAtMost(st.durationMs)
+                    val active = LrcFetcher.findActiveCue(cues, curr)
+                    if (active != null) {
+                        view.updateSyncedLyric(active.text, active.durationMs)
+                    }
+                }
+            }
+        }
     }
 
     private fun createOverlay() {
@@ -209,7 +252,6 @@ class IslandAccessibilityService : AccessibilityService() {
                 IslandEventBus.swapPrimaryAndSecondary()
             },
             onUserInteracted = { expandedNow ->
-                applyCrossWindowBlur(expandedNow)
                 if (expandedNow) {
                     scheduleCollapseTimer()
                     mainHandler.removeCallbacks(progressTicker)
@@ -219,6 +261,9 @@ class IslandAccessibilityService : AccessibilityService() {
                 } else {
                     mainHandler.removeCallbacks(autoCollapseRunnable)
                     mainHandler.removeCallbacks(progressTicker)
+                    triggerStatusBarScan(force = false)
+                    mainHandler.removeCallbacks(statusBarScanRunnable)
+                    mainHandler.postDelayed(statusBarScanRunnable, 10_000L)
                     scheduleHideIfNotEssential()
                 }
             }
@@ -339,8 +384,7 @@ class IslandAccessibilityService : AccessibilityService() {
                 if (lp != null) {
                     lp.width = dp(config.collapsedWidthDp)
                     lp.height = dp(config.collapsedHeightDp)
-                    lp.flags = (lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) lp.blurBehindRadius = 0
+                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                     safeUpdateLayout()
                 }
             }
@@ -354,25 +398,6 @@ class IslandAccessibilityService : AccessibilityService() {
         safeUpdateLayout()
     }
 
-    private fun applyCrossWindowBlur(expanded: Boolean) {
-        val lp = layoutParams ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val supported = try {
-                windowManager.isCrossWindowBlurEnabled
-            } catch (_: Throwable) {
-                false
-            }
-            if (expanded && config.enableCrossWindowBlur && supported) {
-                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                lp.blurBehindRadius = dp(28)
-            } else {
-                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-                lp.blurBehindRadius = 0
-            }
-            safeUpdateLayout()
-        }
-    }
-
     private fun safeUpdateLayout() {
         val v = islandView ?: return
         val lp = layoutParams ?: return
@@ -384,7 +409,21 @@ class IslandAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val view = islandView
+            if (config.enableAutoAvoidStatusBar && view != null && view.visibility == View.VISIBLE && !view.isExpanded) {
+                triggerStatusBarScan(force = false)
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (config.enableAutoAvoidStatusBar) {
+            mainHandler.postDelayed({ triggerStatusBarScan(force = true) }, 160L)
+        }
+    }
     override fun onInterrupt() {}
 
     override fun onDestroy() {
