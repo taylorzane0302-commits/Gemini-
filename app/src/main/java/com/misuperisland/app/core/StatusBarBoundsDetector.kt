@@ -57,7 +57,7 @@ object StatusBarBoundsDetector {
         if (screenW <= 0) return null
         val density = dm.density
         val statusBarMaxH = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 52f, dm).toInt()
-        val padPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 6f, dm)
+        val padPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 8f, dm)
         val minIslandW = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 92f, dm)
         val centerX = screenW / 2f
 
@@ -68,7 +68,7 @@ object StatusBarBoundsDetector {
             for (win in windows) {
                 if (win.type != AccessibilityWindowInfo.TYPE_SYSTEM) continue
                 win.getBoundsInScreen(winRect)
-                if (winRect.top > statusBarMaxH || winRect.bottom > statusBarMaxH * 2 || winRect.height() <= 0) continue
+                if (winRect.top > statusBarMaxH || winRect.height() <= 0) continue
                 val root = win.root ?: continue
                 val pkg = root.packageName?.toString().orEmpty()
                 if (pkg == "com.android.systemui" || pkg.contains("systemui")) {
