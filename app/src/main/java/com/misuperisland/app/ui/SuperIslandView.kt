@@ -170,11 +170,19 @@ class SuperIslandView(
             if (!isPointInCapsule(e.x, e.y)) return false
             if (currentState.type == IslandType.CHARGING) return true
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            // 如果当前是收起且有副岛，判断点击位置是否落在右侧副岛小圆区
-            if (!isExpanded && secondaryState != null && secondaryMiniImg.visibility == View.VISIBLE) {
+            // 如果当前是收起且有副岛，按真实绘制坐标判断是否点在右侧独立圆岛区域
+            val sec = secondaryState
+            if (!isExpanded && sec != null && sec.type != IslandType.IDLE) {
+                val gapPx = dpF(config.splitGapDp.coerceIn(2, 16).toFloat())
                 val capRight = (width + animWidthPx) / 2f
-                if (e.x >= capRight - dp(40)) {
-                    onSwapSecondary()
+                val subLeft = capRight - animHeightPx - gapPx * 0.5f
+                if (e.x >= subLeft) {
+                    if (sec.type == IslandType.TIMER || sec.isAlarmRinging || sec.dismissIntent != null) {
+                        // 闹钟/倒计时副岛：直接触发关闭动作，无需先展开
+                        onDismissRequested(sec)
+                    } else {
+                        onSwapSecondary()
+                    }
                     return true
                 }
             }
@@ -208,12 +216,16 @@ class SuperIslandView(
 
         val endListener = androidx.dynamicanimation.animation.DynamicAnimation.OnAnimationEndListener { _, _, _, _ ->
             activeSpringCount = (activeSpringCount - 1).coerceAtLeast(0)
-            if (activeSpringCount == 0) {
-                // 无论动画正常结束还是被打断取消，只要当前处于收起态就立刻收紧 WindowManager 触控区，绝不吞掉旁边按键！
-                if (!isExpanded) {
-                    val (tw, th, _) = targetMetrics(false)
-                    onWindowBoundsNeeded(tw.toInt(), th.toInt())
-                }
+            val allStopped = !widthSpring.isRunning && !heightSpring.isRunning && !radiusSpring.isRunning
+            if (activeSpringCount == 0 && allStopped && !isExpanded) {
+                val (tw, th, _) = targetMetrics(false)
+                // 二次确认胶囊实际尺寸已收回到目标尺寸内，彻底杜绝提前缩窗挤偏
+                animWidthPx = tw
+                animHeightPx = th
+                animRadiusPx = (th / 2f)
+                syncContentWrapSize()
+                invalidate()
+                onWindowBoundsNeeded(tw.toInt(), th.toInt())
             }
         }
 
@@ -738,7 +750,11 @@ class SuperIslandView(
         }
         if (!isExpanded && currentState.type != IslandType.IDLE) {
             val (tw, th, tr) = targetMetrics(false)
-            onWindowBoundsNeeded(tw.toInt(), th.toInt())
+            if (tw > animWidthPx) {
+                onWindowBoundsNeeded(tw.toInt(), th.toInt())
+            } else {
+                postDelayed(safetyShrinkRunnable, 420L)
+            }
             animateCapsuleTo(tw, th, tr, 360f, 0.82f)
         }
     }
@@ -870,6 +886,12 @@ class SuperIslandView(
     }
 
     private fun animatePalette(target: IslandPalette) {
+        if (curBaseColor == target.baseColor &&
+            curSpotColor == target.spotlightGlow &&
+            curAmbientColor == target.ambientWash &&
+            curAccentColor == target.accentColor) {
+            return
+        }
         colorAnimator?.cancel()
         val sB = curBaseColor
         val sS = curSpotColor
@@ -912,10 +934,22 @@ class SuperIslandView(
         radiusSpring.animateToFinalPosition(targetR)
     }
 
-    private val safetyShrinkRunnable = Runnable {
-        if (!isExpanded) {
-            val (tw, th, _) = targetMetrics(false)
-            onWindowBoundsNeeded(tw.toInt(), th.toInt())
+    private val safetyShrinkRunnable = object : Runnable {
+        override fun run() {
+            if (isExpanded) return
+            val allStopped = !widthSpring.isRunning && !heightSpring.isRunning && !radiusSpring.isRunning
+            val (tw, th, tr) = targetMetrics(false)
+            if (allStopped && animWidthPx <= tw + 2f && animHeightPx <= th + 2f) {
+                animWidthPx = tw
+                animHeightPx = th
+                animRadiusPx = tr.coerceAtMost(th / 2f)
+                syncContentWrapSize()
+                invalidate()
+                onWindowBoundsNeeded(tw.toInt(), th.toInt())
+            } else {
+                // 弹簧仍在运动或胶囊尚未完全收窄，延后复查，绝不提前缩窗挤偏！
+                postDelayed(this, 60L)
+            }
         }
     }
 
@@ -958,14 +992,23 @@ class SuperIslandView(
         val stiffness = (baseStiff * config.springSpeed).coerceIn(220f, 660f)
         val damping = if (expand) 0.84f else 0.90f
 
-        // 展开前先一次性扩大窗口容器，动画全过程零 WindowManager IPC！
+        // 展开前先扩窗并等布局帧完成再启动弹簧，收起期间绝不提前缩窗，动画全过程零横向偏移！
         removeCallbacks(safetyShrinkRunnable)
         if (expand) {
             onWindowBoundsNeeded(targetW.toInt(), targetH.toInt())
+            if (width < targetW.toInt() - 2) {
+                post {
+                    if (isExpanded) {
+                        animateCapsuleTo(targetW, targetH, targetR, stiffness, damping)
+                    }
+                }
+            } else {
+                animateCapsuleTo(targetW, targetH, targetR, stiffness, damping)
+            }
         } else {
-            postDelayed(safetyShrinkRunnable, 900L) // 等弹簧完全结束再缩窗口，避免胶囊比窗口宽时左偏
+            animateCapsuleTo(targetW, targetH, targetR, stiffness, damping)
+            postDelayed(safetyShrinkRunnable, 420L)
         }
-        animateCapsuleTo(targetW, targetH, targetR, stiffness, damping)
 
         val activeExpanded = if (currentState.type == IslandType.MUSIC) expandedMusicRoot else expandedSystemRoot
         val inactiveExpanded = if (currentState.type == IslandType.MUSIC) expandedSystemRoot else expandedMusicRoot
@@ -1183,6 +1226,23 @@ class SuperIslandView(
                 canvas.clipPath(iconPath)
                 canvas.drawBitmap(secBmp, null, RectF(cx - ir, cy - ir, cx + ir, cy + ir), bgPaint)
                 canvas.restore()
+            }
+            if (sec.type == IslandType.TIMER || sec.isAlarmRinging || sec.dismissIntent != null) {
+                val cx = subLeft + subSize / 2f
+                val cy = top + subSize / 2f
+                val badgeR = subSize * 0.44f
+                val closeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(145, 0, 0, 0)
+                }
+                val xPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    strokeWidth = dpF(1.8f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                canvas.drawCircle(cx, cy, badgeR, closeBg)
+                val half = badgeR * 0.44f
+                canvas.drawLine(cx - half, cy - half, cx + half, cy + half, xPaint)
+                canvas.drawLine(cx + half, cy - half, cx - half, cy + half, xPaint)
             }
         }
 
