@@ -27,7 +27,7 @@ data class IslandConfig(
     val enableAutoAvoidStatusBar: Boolean = true
 ) {
     companion object {
-        private const val PREF_NAME = "mi_super_island_prefs_v18"
+        private const val PREF_NAME = "mi_super_island_prefs_v19"
 
         fun load(context: Context): IslandConfig {
             val sp: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
