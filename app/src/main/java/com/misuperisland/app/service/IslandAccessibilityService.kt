@@ -50,6 +50,20 @@ class IslandAccessibilityService : AccessibilityService() {
 
     private val IDLE_COLLAPSE_MS = 4000L
     private val IDLE_HIDE_AFTER_COLLAPSE_MS = 3200L
+    private val SECONDARY_DWELL_MS = 6500L
+    private var lastSecondaryKey: String = ""
+
+    private val secondaryExpireRunnable = Runnable {
+        val sec = IslandEventBus.secondaryState.value ?: return@Runnable
+        val canAutoExpire = when (sec.type) {
+            IslandType.CALL_OR_SYSTEM, IslandType.RECORDER -> false
+            IslandType.TIMER -> !sec.isAlarmRinging
+            else -> true
+        }
+        if (canAutoExpire) {
+            IslandEventBus.removeSlot(sec.slotKey)
+        }
+    }
 
     private val autoCollapseRunnable = Runnable {
         val view = islandView ?: return@Runnable
@@ -150,7 +164,8 @@ class IslandAccessibilityService : AccessibilityService() {
         if (!config.autoHideWhenIdle) return false
         return when (st.type) {
             IslandType.MUSIC -> !st.isPlaying
-            IslandType.CALL_OR_SYSTEM, IslandType.TIMER, IslandType.RECORDER -> false
+            IslandType.TIMER -> !st.isAlarmRinging // 即将响铃/非响铃提醒超时自动收起，不再无限驻留遮挡
+            IslandType.CALL_OR_SYSTEM, IslandType.RECORDER -> false
             IslandType.CHARGING, IslandType.NOTIFICATION, IslandType.IDLE -> true
         }
     }
@@ -196,6 +211,21 @@ class IslandAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             IslandEventBus.secondaryState.collectLatest { sec ->
                 islandView?.bindSecondary(sec)
+                val newKey = if (sec != null && sec.type != IslandType.IDLE) "${sec.slotKey}|${sec.title}" else ""
+                if (newKey != lastSecondaryKey) {
+                    lastSecondaryKey = newKey
+                    mainHandler.removeCallbacks(secondaryExpireRunnable)
+                    if (sec != null && sec.type != IslandType.IDLE) {
+                        val canExpire = when (sec.type) {
+                            IslandType.CALL_OR_SYSTEM, IslandType.RECORDER -> false
+                            IslandType.TIMER -> !sec.isAlarmRinging
+                            else -> true
+                        }
+                        if (canExpire) {
+                            mainHandler.postDelayed(secondaryExpireRunnable, SECONDARY_DWELL_MS)
+                        }
+                    }
+                }
             }
         }
         serviceScope.launch {
