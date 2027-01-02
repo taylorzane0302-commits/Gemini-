@@ -963,7 +963,7 @@ class SuperIslandView(
         if (expand) {
             onWindowBoundsNeeded(targetW.toInt(), targetH.toInt())
         } else {
-            postDelayed(safetyShrinkRunnable, 340L)
+            postDelayed(safetyShrinkRunnable, 900L) // 等弹簧完全结束再缩窗口，避免胶囊比窗口宽时左偏
         }
         animateCapsuleTo(targetW, targetH, targetR, stiffness, damping)
 
