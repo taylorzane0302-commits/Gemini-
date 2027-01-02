@@ -216,7 +216,7 @@ class SuperIslandView(
 
         val endListener = androidx.dynamicanimation.animation.DynamicAnimation.OnAnimationEndListener { _, _, _, _ ->
             activeSpringCount = (activeSpringCount - 1).coerceAtLeast(0)
-            val allStopped = !widthSpring.isRunning && !heightSpring.isRunning && !radiusSpring.isRunning
+            val allStopped = activeSpringCount == 0
             if (activeSpringCount == 0 && allStopped && !isExpanded) {
                 val (tw, th, _) = targetMetrics(false)
                 // 二次确认胶囊实际尺寸已收回到目标尺寸内，彻底杜绝提前缩窗挤偏
@@ -937,7 +937,7 @@ class SuperIslandView(
     private val safetyShrinkRunnable = object : Runnable {
         override fun run() {
             if (isExpanded) return
-            val allStopped = !widthSpring.isRunning && !heightSpring.isRunning && !radiusSpring.isRunning
+            val allStopped = activeSpringCount == 0
             val (tw, th, tr) = targetMetrics(false)
             if (allStopped && animWidthPx <= tw + 2f && animHeightPx <= th + 2f) {
                 animWidthPx = tw
