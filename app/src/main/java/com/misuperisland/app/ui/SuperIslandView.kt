@@ -206,16 +206,13 @@ class SuperIslandView(
         expandedSystemRoot.alpha = 0f
         expandedSystemRoot.visibility = View.INVISIBLE
 
-        val endListener = androidx.dynamicanimation.animation.DynamicAnimation.OnAnimationEndListener { _, canceled, _, _ ->
-            if (!canceled) {
-                activeSpringCount = (activeSpringCount - 1).coerceAtLeast(0)
-                if (activeSpringCount == 0) {
-                    setLayerType(LAYER_TYPE_NONE, null)
-                    // 动画彻底结束后才一次性更新窗口触控范围（零逐帧 IPC！）
-                    if (!isExpanded) {
-                        val (tw, th, _) = targetMetrics(false)
-                        onWindowBoundsNeeded(tw.toInt(), th.toInt())
-                    }
+        val endListener = androidx.dynamicanimation.animation.DynamicAnimation.OnAnimationEndListener { _, _, _, _ ->
+            activeSpringCount = (activeSpringCount - 1).coerceAtLeast(0)
+            if (activeSpringCount == 0) {
+                // 无论动画正常结束还是被打断取消，只要当前处于收起态就立刻收紧 WindowManager 触控区，绝不吞掉旁边按键！
+                if (!isExpanded) {
+                    val (tw, th, _) = targetMetrics(false)
+                    onWindowBoundsNeeded(tw.toInt(), th.toInt())
                 }
             }
         }
@@ -896,8 +893,7 @@ class SuperIslandView(
     }
 
     private fun animateCapsuleTo(targetW: Float, targetH: Float, targetR: Float, stiffness: Float, damping: Float) {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
-        activeSpringCount = 3
+                activeSpringCount = 3
         widthSpring.spring = SpringForce(targetW).apply {
             this.stiffness = stiffness
             this.dampingRatio = damping
@@ -916,6 +912,37 @@ class SuperIslandView(
         radiusSpring.animateToFinalPosition(targetR)
     }
 
+    private val safetyShrinkRunnable = Runnable {
+        if (!isExpanded) {
+            val (tw, th, _) = targetMetrics(false)
+            onWindowBoundsNeeded(tw.toInt(), th.toInt())
+        }
+    }
+
+    fun collapseInstant() {
+        removeCallbacks(safetyShrinkRunnable)
+        widthSpring.cancel()
+        heightSpring.cancel()
+        radiusSpring.cancel()
+        activeSpringCount = 0
+        isExpanded = false
+        val (tw, th, tr) = targetMetrics(false)
+        animWidthPx = tw
+        animHeightPx = th
+        animRadiusPx = tr.coerceAtMost(th / 2f)
+        expandedMusicRoot.animate().cancel()
+        expandedSystemRoot.animate().cancel()
+        expandedMusicRoot.visibility = View.INVISIBLE
+        expandedMusicRoot.alpha = 0f
+        expandedSystemRoot.visibility = View.INVISIBLE
+        expandedSystemRoot.alpha = 0f
+        collapsedRow.visibility = View.VISIBLE
+        collapsedRow.alpha = 1f
+        syncContentWrapSize()
+        onWindowBoundsNeeded(tw.toInt(), th.toInt())
+        invalidate()
+    }
+
     fun toggleExpanded() {
         setExpanded(!isExpanded)
         onUserInteracted(isExpanded)
@@ -932,8 +959,11 @@ class SuperIslandView(
         val damping = if (expand) 0.84f else 0.90f
 
         // 展开前先一次性扩大窗口容器，动画全过程零 WindowManager IPC！
+        removeCallbacks(safetyShrinkRunnable)
         if (expand) {
             onWindowBoundsNeeded(targetW.toInt(), targetH.toInt())
+        } else {
+            postDelayed(safetyShrinkRunnable, 340L)
         }
         animateCapsuleTo(targetW, targetH, targetR, stiffness, damping)
 
@@ -1077,7 +1107,7 @@ class SuperIslandView(
         } else {
             ColorUtils.setAlphaComponent(curBaseColor, 255)
         }
-        canvas.drawRect(capsuleRect, bgPaint)
+        canvas.drawRoundRect(capsuleRect, effectiveR, effectiveR, bgPaint)
 
         // ② 严格复刻官方 Chill / Night：深邃暗顶 + 底部正中向上打出的「椭圆形通透手电筒光束」
         if (currentState.type != IslandType.CHARGING && currentState.type != IslandType.IDLE && config.enableThemeGradient) {
@@ -1093,7 +1123,7 @@ class SuperIslandView(
                 floatArrayOf(0f, 0.54f, 1f),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawRect(capsuleRect, ambientPaint)
+            canvas.drawRoundRect(capsuleRect, effectiveR, effectiveR, ambientPaint)
 
             // 主光束：贴着底部正中向上辐射的宽幅椭圆手电筒光（进度条正下方最亮，向上柔和消散）
             val spotCx = left + mainW * 0.48f
@@ -1114,7 +1144,7 @@ class SuperIslandView(
             glowMatrix.setScale(1.42f, 0.96f, spotCx, spotCy)
             coreShader.setLocalMatrix(glowMatrix)
             spotPaint.shader = coreShader
-            canvas.drawRect(capsuleRect, spotPaint)
+            canvas.drawRoundRect(capsuleRect, effectiveR, effectiveR, spotPaint)
         } else if (currentState.type == IslandType.CHARGING) {
             spotPaint.shader = RadialGradient(
                 mainRight - dpF(18f), top + ch / 2f, ch * 1.20f,
@@ -1126,7 +1156,7 @@ class SuperIslandView(
                 floatArrayOf(0f, 0.52f, 1f),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawRect(capsuleRect, spotPaint)
+            canvas.drawRoundRect(capsuleRect, effectiveR, effectiveR, spotPaint)
         }
 
         // 右侧独立断开的副岛：独立主题色背景 + 正中心严格对齐的圆形图标！
@@ -1139,7 +1169,7 @@ class SuperIslandView(
                 ColorUtils.blendARGB(sec.palette.baseColor, sec.palette.spotlightGlow, 0.78f),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawRect(subLeft, top, right, bottom, bgPaint)
+            canvas.drawRoundRect(RectF(subLeft, top, right, bottom), ch / 2f, ch / 2f, bgPaint)
             bgPaint.shader = null
 
             val secBmp = sec.coverBitmap ?: sec.appIconBitmap
