@@ -408,8 +408,7 @@ class IslandNotificationListener : NotificationListenerService() {
                     title.contains("闹钟") || text.contains("闹钟")
                 )
             val curatedPalette = when {
-                isAlarmRingingHint -> SystemThemes.timerAmber()
-                isTimer -> SystemThemes.timerBlue()
+                isTimer -> SystemThemes.timerAmber()
                 isRecorder -> SystemThemes.recorderCrimson()
                 isCall -> SystemThemes.callEmerald()
                 else -> SystemThemes.forAppPackage(sbn.packageName, basePalette)
