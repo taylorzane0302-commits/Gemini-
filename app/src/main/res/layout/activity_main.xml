@@ -16,7 +16,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="小米超级岛 v19"
+            android:text="小米超级岛 v20"
             android:textColor="@color/text_primary"
             android:textSize="30sp"
             android:textStyle="bold" />
@@ -25,7 +25,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Mi 10S · HyperOS 1.0.4.0 · 六大底层修复：不卡左 / 不变矩形 / 不吞点击 / 秒开应用"
+            android:text="Mi 10S · HyperOS 1.0.4.0 · 修复展开收起偏移 / 统一副岛驻留 / 闹钟直关同色"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
