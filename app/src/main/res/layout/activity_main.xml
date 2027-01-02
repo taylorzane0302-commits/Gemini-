@@ -16,7 +16,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="小米超级岛 v18"
+            android:text="小米超级岛 v19"
             android:textColor="@color/text_primary"
             android:textSize="30sp"
             android:textStyle="bold" />
@@ -25,7 +25,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Mi 10S · HyperOS 1.0.4.0 · 全场景官方超级岛样式复刻 + 丝滑切歌"
+            android:text="Mi 10S · HyperOS 1.0.4.0 · 六大底层修复：不卡左 / 不变矩形 / 不吞点击 / 秒开应用"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
