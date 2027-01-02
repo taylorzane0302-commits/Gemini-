@@ -224,17 +224,22 @@ class IslandAccessibilityService : AccessibilityService() {
             context = this,
             onWindowBoundsNeeded = { w, h ->
                 val lp = layoutParams ?: return@SuperIslandView
-                if (lp.width != w || lp.height != h) {
+                val targetX = dp(config.offsetXDp)
+                val targetY = dp(config.topMarginDp)
+                if (lp.width != w || lp.height != h || lp.x != targetX || lp.y != targetY ||
+                    lp.gravity != (Gravity.TOP or Gravity.CENTER_HORIZONTAL)) {
+                    lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                     lp.width = w
                     lp.height = h
+                    lp.x = targetX
+                    lp.y = targetY
                     safeUpdateLayout()
                 }
             },
             onPullDownFreeform = { state ->
-                islandView?.setExpanded(false)
-                mainHandler.postDelayed({
-                    FreeformLauncher.openInFreeform(this, state.packageName, state.contentIntent)
-                }, 36L)
+                // 先瞬间收起释放窗口与动画资源，避免 HyperOS 1.0 双动画叠加卡顿
+                islandView?.collapseInstant()
+                FreeformLauncher.openInFreeform(this, state.packageName, state.contentIntent)
                 scheduleHideIfNotEssential()
             },
             onDismissRequested = { state ->
@@ -244,12 +249,13 @@ class IslandAccessibilityService : AccessibilityService() {
                 IslandEventBus.removeSlot(state.slotKey)
             },
             onOpenContent = { state ->
+                // 先立即拉起目标应用（零等待），再收起/移除超级岛
+                FreeformLauncher.openDirectly(this, state.packageName, state.contentIntent)
                 if (state.type == IslandType.NOTIFICATION) {
                     IslandEventBus.removeSlot(state.slotKey)
                 } else {
-                    islandView?.setExpanded(false)
+                    islandView?.collapseInstant()
                 }
-                FreeformLauncher.openDirectly(this, state.packageName, state.contentIntent)
             },
             onSwapSecondary = {
                 IslandEventBus.swapPrimaryAndSecondary()
@@ -278,7 +284,6 @@ class IslandAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -314,6 +319,9 @@ class IslandAccessibilityService : AccessibilityService() {
 
         view.bindState(state)
         view.bindSecondary(IslandEventBus.secondaryState.value)
+        if (!view.isExpanded && config.enableAutoAvoidStatusBar) {
+            triggerStatusBarScan(force = true)
+        }
         showIslandSmoothly()
 
         when (state.type) {
@@ -398,6 +406,7 @@ class IslandAccessibilityService : AccessibilityService() {
 
     private fun updateWindowPosition() {
         val lp = layoutParams ?: return
+        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         lp.x = dp(config.offsetXDp)
         lp.y = dp(config.topMarginDp)
         safeUpdateLayout()
